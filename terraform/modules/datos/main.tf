@@ -1,3 +1,6 @@
+# Capa de datos: tablas, bucket de inventario, la cola de sincronizacion de stock,
+# secretos y la identidad de correo.
+
 # ---------- Persistencia ----------
 # DynamoDB, SQS y S3 cifran en reposo por defecto en AWS.
 
@@ -87,7 +90,7 @@ resource "aws_sqs_queue_policy" "sync_stock" {
       {
         Sid       = "DesdeApiGateway"
         Effect    = "Allow"
-        Principal = { AWS = local.rol_api_gateway_arn }
+        Principal = { AWS = var.rol_api_gateway_arn }
         Action    = "sqs:SendMessage"
         Resource  = aws_sqs_queue.sync_stock.arn
       }

@@ -10,6 +10,33 @@ locals {
   prefijo_lake             = "pedidos"
 }
 
+# ---------- exportar-eventos: copia cada pedido terminado al lake ----------
+
+module "exportar_eventos" {
+  source = "../lambda_function"
+
+  nombre            = "exportar-eventos"
+  codigo            = var.codigo_exportar_eventos
+  dir_build         = var.dir_build
+  timeout           = 30
+  rol_existente_arn = var.rol_existente_arn
+  variables_entorno = {
+    BUCKET_LAKE  = aws_s3_bucket.lake.bucket
+    PREFIJO_LAKE = local.prefijo_lake
+  }
+  permisos = [
+    {
+      Effect   = "Allow"
+      Action   = ["dynamodb:DescribeStream", "dynamodb:GetRecords", "dynamodb:GetShardIterator"]
+      Resource = var.stream_pedidos_arn
+    },
+    # dynamodb:ListStreams no admite permisos por recurso: AWS exige Resource = "*".
+    # Solo lista ARNs de streams; no da acceso a ningun dato.
+    { Effect = "Allow", Action = ["dynamodb:ListStreams"], Resource = "*" },
+    { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.lake.arn}/${local.prefijo_lake}/*" },
+  ]
+}
+
 # ---------- Data lake ----------
 
 resource "aws_s3_bucket" "lake" {
@@ -74,8 +101,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "resultados_athena" {
 
 # Solo los estados finales despiertan a la Lambda: los intermedios no generan invocaciones.
 resource "aws_lambda_event_source_mapping" "exportar_eventos" {
-  event_source_arn       = aws_dynamodb_table.pedidos.stream_arn
-  function_name          = aws_lambda_function.fn["exportar_eventos"].arn
+  event_source_arn       = var.stream_pedidos_arn
+  function_name          = module.exportar_eventos.arn
   starting_position      = "LATEST"
   batch_size             = 25
   maximum_retry_attempts = 5
@@ -84,7 +111,7 @@ resource "aws_lambda_event_source_mapping" "exportar_eventos" {
   ]
 
   # El rol debe poder leer el Stream antes de crear la conexion.
-  depends_on = [aws_iam_role_policy.lambda]
+  depends_on = [module.exportar_eventos]
 
   filter_criteria {
     filter {
@@ -197,4 +224,71 @@ resource "aws_athena_workgroup" "analitica" {
       }
     }
   }
+}
+
+# ---------- Rol del analista (capa 5) ----------
+# Solo consulta: Athena en su workgroup, Glue de lectura y lectura del lake.
+# No tiene ningun permiso sobre DynamoDB, Step Functions, SQS ni Lambda.
+
+resource "aws_iam_role" "analista" {
+  count = var.rol_existente_arn == null ? 1 : 0
+  name  = "rol-analista"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { AWS = "arn:aws:iam::${var.cuenta}:root" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "analista" {
+  count = var.rol_existente_arn == null ? 1 : 0
+  name  = "permisos-analista"
+  role  = aws_iam_role.analista[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "AthenaSoloEnSuWorkgroup"
+        Effect = "Allow"
+        Action = [
+          "athena:StartQueryExecution", "athena:GetQueryExecution", "athena:GetQueryResults",
+          "athena:StopQueryExecution", "athena:GetWorkGroup",
+        ]
+        Resource = aws_athena_workgroup.analitica.arn
+      },
+      {
+        Sid    = "CatalogoDeLectura"
+        Effect = "Allow"
+        Action = ["glue:GetDatabase", "glue:GetTable", "glue:GetTables", "glue:GetPartition", "glue:GetPartitions"]
+        Resource = [
+          "arn:aws:glue:${var.region}:${var.cuenta}:catalog",
+          aws_glue_catalog_database.analitica.arn,
+          aws_glue_catalog_table.pedidos.arn,
+        ]
+      },
+      { Sid = "LeerLake", Effect = "Allow", Action = "s3:GetObject", Resource = "${aws_s3_bucket.lake.arn}/${local.prefijo_lake}/*" },
+      {
+        Sid       = "ListarLake"
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket", "s3:GetBucketLocation"]
+        Resource  = aws_s3_bucket.lake.arn
+        Condition = { StringLike = { "s3:prefix" = ["${local.prefijo_lake}/*", ""] } }
+      },
+      {
+        Sid      = "ResultadosAthena"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]
+        Resource = "${aws_s3_bucket.resultados_athena.arn}/*"
+      },
+      {
+        Sid      = "BucketResultados"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
+        Resource = aws_s3_bucket.resultados_athena.arn
+      },
+    ]
+  })
 }

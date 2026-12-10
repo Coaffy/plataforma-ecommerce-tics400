@@ -53,7 +53,7 @@ resource "aws_api_gateway_integration" "post_pedidos" {
   http_method             = aws_api_gateway_method.post_pedidos.http_method
   type                    = "AWS_PROXY"
   integration_http_method = "POST"
-  uri                     = aws_lambda_function.recibir_pedido.invoke_arn
+  uri                     = var.recibir_pedido.invoke_arn
 }
 
 # ---------- GET /pedidos/{id} ----------
@@ -72,7 +72,7 @@ resource "aws_api_gateway_integration" "get_pedido" {
   http_method             = aws_api_gateway_method.get_pedido.http_method
   type                    = "AWS_PROXY"
   integration_http_method = "POST"
-  uri                     = aws_lambda_function.fn["consultar_pedido"].invoke_arn
+  uri                     = var.consultar_pedido.invoke_arn
 }
 
 # ---------- PUT /stock/{sku} -> SQS ----------
@@ -91,8 +91,8 @@ resource "aws_api_gateway_integration" "put_stock" {
   http_method             = aws_api_gateway_method.put_stock.http_method
   type                    = "AWS"
   integration_http_method = "POST"
-  uri                     = "arn:aws:apigateway:${var.region}:sqs:path/${local.cuenta}/${aws_sqs_queue.sync_stock.name}"
-  credentials             = local.rol_api_gateway_arn
+  uri                     = "arn:aws:apigateway:${var.region}:sqs:path/${var.cuenta}/${var.cola.nombre}"
+  credentials             = local.rol_arn
   passthrough_behavior    = "NEVER"
 
   request_parameters = {
@@ -147,12 +147,19 @@ resource "aws_api_gateway_integration_response" "put_stock_202" {
 resource "aws_api_gateway_deployment" "pedidos" {
   rest_api_id = aws_api_gateway_rest_api.pedidos.id
 
+  # Se vuelve a desplegar solo si cambia lo que define la configuracion (rutas, destinos y
+  # templates). No se hashean los recursos completos: el proveedor devuelve atributos vacios
+  # que no son cambios reales y forzarian un redeploy en cada plan.
   triggers = {
     redeploy = sha1(jsonencode([
-      aws_api_gateway_integration.post_pedidos,
-      aws_api_gateway_integration.get_pedido,
-      aws_api_gateway_integration.put_stock,
-      aws_api_gateway_integration_response.put_stock_202,
+      aws_api_gateway_resource.pedidos.path_part,
+      aws_api_gateway_resource.pedido.path_part,
+      aws_api_gateway_resource.stock_sku.path_part,
+      aws_api_gateway_integration.post_pedidos.uri,
+      aws_api_gateway_integration.get_pedido.uri,
+      aws_api_gateway_integration.put_stock.uri,
+      aws_api_gateway_integration.put_stock.request_templates,
+      aws_api_gateway_integration_response.put_stock_202.response_templates,
     ]))
   }
 
@@ -191,8 +198,14 @@ resource "aws_api_gateway_usage_plan" "tiendas" {
   }
 
   throttle_settings {
-    rate_limit  = local.cap.api_rate
-    burst_limit = local.cap.api_burst
+    rate_limit  = var.api_rate
+    burst_limit = var.api_burst
+  }
+
+  # Sin cuota mensual. Ministack devuelve un quota_settings vacio (limit = 0) que no existe en
+  # la configuracion; se ignora para que un segundo plan no muestre cambios.
+  lifecycle {
+    ignore_changes = [quota_settings]
   }
 }
 
@@ -201,4 +214,51 @@ resource "aws_api_gateway_usage_plan_key" "tienda" {
   key_id        = each.value.id
   key_type      = "API_KEY"
   usage_plan_id = aws_api_gateway_usage_plan.tiendas.id
+}
+
+# ---------- Rol de API Gateway (solo para escribir en la cola) ----------
+
+locals {
+  rol_arn = var.rol_existente_arn == null ? aws_iam_role.api_gateway[0].arn : var.rol_existente_arn
+}
+
+resource "aws_iam_role" "api_gateway" {
+  count = var.rol_existente_arn == null ? 1 : 0
+  name  = "rol-api-gateway"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { Service = "apigateway.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "api_gateway" {
+  count = var.rol_existente_arn == null ? 1 : 0
+  name  = "permisos-api-gateway"
+  role  = aws_iam_role.api_gateway[0].id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = "sqs:SendMessage", Resource = var.cola.arn }]
+  })
+}
+
+# ---------- API Gateway puede invocar cada Lambda solo por su ruta exacta ----------
+
+resource "aws_lambda_permission" "recibir" {
+  statement_id  = "PermitirApiGateway"
+  action        = "lambda:InvokeFunction"
+  function_name = var.recibir_pedido.nombre
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_api_gateway_rest_api.pedidos.execution_arn}/*/POST/pedidos"
+}
+
+resource "aws_lambda_permission" "consultar" {
+  statement_id  = "PermitirApiGateway"
+  action        = "lambda:InvokeFunction"
+  function_name = var.consultar_pedido.nombre
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_api_gateway_rest_api.pedidos.execution_arn}/*/GET/pedidos/*"
 }

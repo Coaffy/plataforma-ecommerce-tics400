@@ -94,27 +94,35 @@ En AWS real, un pedido cuesta unos **US$ 0,00044**. Un mes normal de 100.000 ped
 
 ```
 .
-├── GUIA_INICIO.md            Paso a paso para levantar y usar la demo
-├── COSTOS.md                 Costos estimados en AWS, por pedido, mes normal y Cyber
-├── docker-compose.yml        Ministack (emulador de AWS) en http://localhost:4566
+├── GUIA_INICIO.md            Paso a paso para levantar y usar la demo (Ministack y AWS real)
+├── COSTOS.md                 Costos estimados en AWS (salen de scripts/costos.py)
+├── docker-compose.yml        Ministack 1.6.1-full (emulador de AWS, con DuckDB para Athena)
 │
 ├── terraform/                Infraestructura como código
-│   ├── providers.tf          Provider de AWS apuntando a Ministack (o a AWS real)
-│   ├── variables.tf          Variables: use_ministack, perfil, bucket, remitente, etc.
-│   ├── locals.tf             Perfiles de capacidad normal/cyber y nombres de las Lambdas
-│   ├── datos.tf              DynamoDB, S3, SQS + DLQ, notificación S3→SQS, SSM, SES
-│   ├── lambda.tf             Las 6 Lambdas, la conexión cola→Lambda y Step Functions
-│   ├── api.tf                API Gateway: rutas, integración con SQS, API key, plan de uso
-│   ├── iam.tf                Un rol por componente, con permisos mínimos
-│   └── outputs.tf            URL de la API, API key, nombres de recursos
+│   ├── main.tf               Compone los módulos: datos, Lambdas, coordinador, API y analítica
+│   ├── providers.tf          Provider de AWS apuntando a Ministack o a AWS real
+│   ├── variables.tf          use_ministack, perfil, tiendas, buckets, rol_existente_arn, etc.
+│   ├── locals.tf             Perfiles normal/cyber, mapa de tiendas y guardia de workspace
+│   ├── outputs.tf            URL de la API, API key, buckets, Athena, comando_demo_aws
+│   ├── .terraform.lock.hcl   Versiones exactas de los providers
+│   ├── envs/
+│   │   ├── ministack.tfvars  Entorno local (workspace default)
+│   │   └── aws.tfvars        Entorno AWS real (workspace aws)
+│   └── modules/
+│       ├── lambda_function/  Una Lambda: zip, log group (14 días), rol mínimo, función y concurrencia
+│       ├── datos/            DynamoDB (pedidos con Stream, stock), S3 inventario, SQS + DLQ, SSM, SES
+│       ├── api/              API Gateway: rutas, API key por tienda, plan de uso, integración con SQS
+│       ├── coordinador/      Step Functions y su rol
+│       └── analitica/        Lake en S3, exportar-eventos, Glue, Athena y rol-analista
 │
 ├── lambdas/                  Código Python de cada función (app.py)
-│   ├── recibir_pedido/       Valida, guarda PENDIENTE e inicia el coordinador
-│   ├── consultar_pedido/     Responde GET /pedidos/{id}
-│   ├── stock/                Reservar, vender y liberar (transacción condicional)
-│   ├── pago/                 Autorizar, cobrar y anular (pasarela simulada)
+│   ├── recibir_pedido/       Valida, obtiene la tienda desde la API key, guarda PENDIENTE e inicia el coordinador
+│   ├── consultar_pedido/     Responde GET /pedidos/{id} (solo pedidos de la propia tienda)
+│   ├── stock/                Reservar, vender y liberar (transacción condicional; SinStock vs StockOcupado)
+│   ├── pago/                 Autorizar, cobrar y anular (pasarela simulada, con latencia configurable)
 │   ├── notificacion/         Correo con SES y webhook firmado a la tienda
-│   └── sync_stock/           Consume la cola y actualiza el stock
+│   ├── sync_stock/           Consume la cola y actualiza el stock (fallos parciales por mensaje)
+│   └── exportar_eventos/     Stream de pedidos → data lake (solo estados finales, sin datos personales)
 │
 ├── statemachine/
 │   └── coordinador.asl.json.tpl   Definición del coordinador (Amazon States Language)
@@ -122,6 +130,7 @@ En AWS real, un pedido cuesta unos **US$ 0,00044**. Un mes normal de 100.000 ped
 └── demo/
     ├── panel.py + panel.html Panel web de la demo (http://localhost:8080)
     ├── demo.py               La misma demo, desde la terminal
+    ├── analitica.py          Consultas en Athena (las usan demo.py y el panel)
     └── datos/inventario.csv  Inventario de ejemplo
 ```
 

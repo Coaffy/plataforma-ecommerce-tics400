@@ -24,29 +24,11 @@ locals {
   # AWS: API Gateway entrega apiKeyId al Lambda (requestContext) y al template de SQS ($context).
   # Ministack (plan B): no entrega apiKeyId; se usa el header x-api-key, que API Gateway ya valido,
   # y se compara su sha256, para no guardar las claves en texto plano en las Lambdas.
-  tiendas_por_key_id       = { for t, k in aws_api_gateway_api_key.tienda : k.id => t }
+  tiendas_por_key_id       = module.api.tiendas_por_key_id
   tiendas_por_clave_sha256 = var.use_ministack ? { for t, k in var.tiendas : sha256(k) => t } : {}
   env_tiendas = {
     TIENDAS_POR_KEY_ID       = jsonencode(local.tiendas_por_key_id)
     TIENDAS_POR_CLAVE_SHA256 = jsonencode(local.tiendas_por_clave_sha256)
-  }
-
-  # Roles: uno por componente, o el rol existente de la cuenta de laboratorio.
-  crear_roles         = var.rol_existente_arn == null
-  rol_coordinador_arn = local.crear_roles ? aws_iam_role.coordinador[0].arn : var.rol_existente_arn
-  rol_api_gateway_arn = local.crear_roles ? aws_iam_role.api_gateway[0].arn : var.rol_existente_arn
-  rol_lambda_arn = {
-    for k in keys(local.lambdas) : k => local.crear_roles ? aws_iam_role.lambda[k].arn : var.rol_existente_arn
-  }
-
-  lambdas = {
-    recibir_pedido   = "recibir-pedido"
-    consultar_pedido = "consultar-pedido"
-    stock            = "stock"
-    pago             = "pago"
-    notificacion     = "notificacion"
-    sync_stock       = "sync-stock"
-    exportar_eventos = "exportar-eventos"
   }
 }
 

@@ -1,8 +1,8 @@
 output "api_url" {
   description = "URL base de la API."
   value = (var.use_ministack
-    ? "${var.ministack_endpoint}/_aws/execute-api/${aws_api_gateway_rest_api.pedidos.id}/${aws_api_gateway_stage.demo.stage_name}"
-  : aws_api_gateway_stage.demo.invoke_url)
+    ? "${var.ministack_endpoint}/_aws/execute-api/${module.api.id}/${module.api.stage}"
+  : module.api.invoke_url)
 }
 
 output "api_key" {
@@ -16,19 +16,19 @@ output "tiendas" {
 }
 
 output "bucket_inventario" {
-  value = aws_s3_bucket.inventario.bucket
+  value = module.datos.bucket_inventario.nombre
 }
 
 output "cola_sync_stock" {
-  value = aws_sqs_queue.sync_stock.url
+  value = module.datos.cola_sync_stock.url
 }
 
 output "coordinador_arn" {
-  value = aws_sfn_state_machine.coordinador.arn
+  value = module.coordinador.arn
 }
 
 output "tablas" {
-  value = [aws_dynamodb_table.pedidos.name, aws_dynamodb_table.stock.name]
+  value = [module.datos.tabla_pedidos.nombre, module.datos.tabla_stock.nombre]
 }
 
 output "perfil_capacidad" {
@@ -36,20 +36,20 @@ output "perfil_capacidad" {
 }
 
 output "bucket_lake" {
-  value = aws_s3_bucket.lake.bucket
+  value = module.analitica.bucket_lake
 }
 
 output "athena_workgroup" {
-  value = aws_athena_workgroup.analitica.name
+  value = module.analitica.athena_workgroup
 }
 
 output "glue_database" {
-  value = aws_glue_catalog_database.analitica.name
+  value = module.analitica.glue_database
 }
 
 output "rol_analista_arn" {
   description = "Rol de solo lectura analitica (null si se usa rol_existente_arn)."
-  value       = local.crear_roles ? aws_iam_role.analista[0].arn : null
+  value       = module.analitica.rol_analista_arn
 }
 
 output "comando_demo_aws" {
@@ -57,12 +57,12 @@ output "comando_demo_aws" {
   value = var.use_ministack ? "Con Ministack no hace falta: demo.py y panel.py usan los valores por defecto." : join("\n", compact([
     "set USAR_AWS_REAL=1",
     "set AWS_DEFAULT_REGION=${var.region}",
-    "set API_URL=${aws_api_gateway_stage.demo.invoke_url}",
+    "set API_URL=${module.api.invoke_url}",
     "set API_KEY=${var.tiendas["tienda-demo"]}",
-    "set BUCKET_INVENTARIO=${aws_s3_bucket.inventario.bucket}",
-    "set BUCKET_LAKE=${aws_s3_bucket.lake.bucket}",
-    "set ATHENA_WORKGROUP=${aws_athena_workgroup.analitica.name}",
-    "set GLUE_DATABASE=${aws_glue_catalog_database.analitica.name}",
-    local.crear_roles ? "set ROL_ANALISTA_ARN=${aws_iam_role.analista[0].arn}" : "",
+    "set BUCKET_INVENTARIO=${module.datos.bucket_inventario.nombre}",
+    "set BUCKET_LAKE=${module.analitica.bucket_lake}",
+    "set ATHENA_WORKGROUP=${module.analitica.athena_workgroup}",
+    "set GLUE_DATABASE=${module.analitica.glue_database}",
+    module.analitica.rol_analista_arn == null ? "" : "set ROL_ANALISTA_ARN=${module.analitica.rol_analista_arn}",
   ]))
 }
