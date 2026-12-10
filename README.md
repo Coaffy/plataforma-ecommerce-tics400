@@ -88,7 +88,9 @@ Cada fila se valida, y una fila inválida se descarta con una advertencia. Si un
 
 ## Costos
 
-En AWS real, un pedido cuesta unos **US$ 0,00044**. Un mes normal de 100.000 pedidos sale **≈ US$ 47** y un Cyber de 3 días con 600.000 pedidos, **≈ US$ 270**. El detalle por servicio y los supuestos están en [COSTOS.md](COSTOS.md).
+<!-- costos:inicio -->
+En AWS real, un pedido cuesta unos **US$ 0,00045**. Un mes normal de 100.000 pedidos sale **≈ US$ 48,42**, un Cyber de 3 días con 600.000 pedidos **≈ US$ 272,80** y un mes con Cyber **≈ US$ 321,21**, con SES en el plan Essentials que reciben las cuentas nuevas (con SES à la carte: US$ 42,42 y US$ 279,21). La demo en AWS cuesta prácticamente cero si se hace `terraform destroy` al terminar. El detalle por servicio y los supuestos están en [COSTOS.md](COSTOS.md); las cifras salen de `scripts/costos.py`.
+<!-- costos:fin -->
 
 ## Estructura del repositorio
 
