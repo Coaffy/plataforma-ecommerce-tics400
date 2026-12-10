@@ -1,4 +1,5 @@
 # Un rol por componente, cada uno con permisos sobre recursos puntuales.
+# Si var.rol_existente_arn esta definido (cuentas de laboratorio), no se crea ningun rol de este archivo.
 
 data "aws_iam_policy_document" "asume_lambda" {
   statement {
@@ -12,7 +13,8 @@ data "aws_iam_policy_document" "asume_lambda" {
 
 # Politica comun de logs (en vez de repetirla en cada rol).
 resource "aws_iam_policy" "logs_comun" {
-  name = "logs-comun"
+  count = local.crear_roles ? 1 : 0
+  name  = "logs-comun"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -24,15 +26,15 @@ resource "aws_iam_policy" "logs_comun" {
 }
 
 resource "aws_iam_role" "lambda" {
-  for_each           = local.lambdas
+  for_each           = local.crear_roles ? local.lambdas : {}
   name               = "rol-${each.value}"
   assume_role_policy = data.aws_iam_policy_document.asume_lambda.json
 }
 
 resource "aws_iam_role_policy_attachment" "logs" {
-  for_each   = local.lambdas
+  for_each   = local.crear_roles ? local.lambdas : {}
   role       = aws_iam_role.lambda[each.key].name
-  policy_arn = aws_iam_policy.logs_comun.arn
+  policy_arn = aws_iam_policy.logs_comun[0].arn
 }
 
 locals {
@@ -74,7 +76,7 @@ locals {
 }
 
 resource "aws_iam_role_policy" "lambda" {
-  for_each = local.lambdas
+  for_each = local.crear_roles ? local.lambdas : {}
   name     = "permisos-${each.value}"
   role     = aws_iam_role.lambda[each.key].id
   policy = jsonencode({
@@ -86,7 +88,8 @@ resource "aws_iam_role_policy" "lambda" {
 # ---------- Rol del coordinador (Step Functions) ----------
 
 resource "aws_iam_role" "coordinador" {
-  name = "rol-coordinador-pedido"
+  count = local.crear_roles ? 1 : 0
+  name  = "rol-coordinador-pedido"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -98,8 +101,9 @@ resource "aws_iam_role" "coordinador" {
 }
 
 resource "aws_iam_role_policy" "coordinador" {
-  name = "permisos-coordinador-pedido"
-  role = aws_iam_role.coordinador.id
+  count = local.crear_roles ? 1 : 0
+  name  = "permisos-coordinador-pedido"
+  role  = aws_iam_role.coordinador[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -120,7 +124,8 @@ resource "aws_iam_role_policy" "coordinador" {
 # ---------- Rol de API Gateway (solo para escribir en la cola) ----------
 
 resource "aws_iam_role" "api_gateway" {
-  name = "rol-api-gateway"
+  count = local.crear_roles ? 1 : 0
+  name  = "rol-api-gateway"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -132,8 +137,9 @@ resource "aws_iam_role" "api_gateway" {
 }
 
 resource "aws_iam_role_policy" "api_gateway" {
-  name = "permisos-api-gateway"
-  role = aws_iam_role.api_gateway.id
+  count = local.crear_roles ? 1 : 0
+  name  = "permisos-api-gateway"
+  role  = aws_iam_role.api_gateway[0].id
   policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Action = "sqs:SendMessage", Resource = aws_sqs_queue.sync_stock.arn }]
@@ -145,7 +151,8 @@ resource "aws_iam_role_policy" "api_gateway" {
 # No tiene ningun permiso sobre DynamoDB, Step Functions, SQS ni Lambda.
 
 resource "aws_iam_role" "analista" {
-  name = "rol-analista"
+  count = local.crear_roles ? 1 : 0
+  name  = "rol-analista"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -157,8 +164,9 @@ resource "aws_iam_role" "analista" {
 }
 
 resource "aws_iam_role_policy" "analista" {
-  name = "permisos-analista"
-  role = aws_iam_role.analista.id
+  count = local.crear_roles ? 1 : 0
+  name  = "permisos-analista"
+  role  = aws_iam_role.analista[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

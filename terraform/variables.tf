@@ -66,3 +66,19 @@ variable "latencia_pasarela_ms" {
     error_message = "latencia_pasarela_ms debe estar entre 0 y 10000."
   }
 }
+
+variable "rol_existente_arn" {
+  description = <<-EOT
+    ARN de un rol IAM ya existente (por ejemplo LabRole en AWS Academy, donde no se pueden crear roles).
+    Si se define, ninguna Lambda, Step Functions ni API Gateway crea roles: todos usan este ARN,
+    y no se crea rol-analista. null (por defecto) = un rol de minimo privilegio por componente.
+  EOT
+  type        = string
+  default     = null
+}
+
+variable "concurrencia_reservada" {
+  description = "true: aplica los techos de concurrencia reservada (pago, sync-stock). false para cuentas con un limite bajo de concurrencia, como las de laboratorio."
+  type        = bool
+  default     = true
+}

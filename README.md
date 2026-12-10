@@ -1,6 +1,6 @@
 # Plataforma E-Commerce · Backend de pedidos para tiendas PYME
 
-Proyecto del curso **TICS400 Arquitectura Cloud** (Universidad Adolfo Ibáñez), Hito 3: infraestructura como código con Terraform y demostración en vivo sobre [Ministack](https://ministack.org), un emulador local de AWS.
+Proyecto del curso **TICS400 Arquitectura Cloud** (Universidad Adolfo Ibáñez), Hito 3: infraestructura como código con Terraform, ensayada en local sobre [Ministack](https://ministack.org) (un emulador de AWS) y desplegada con el mismo código en AWS real.
 
 > **¿Quieres levantarlo?** Sigue la [guía de inicio](GUIA_INICIO.md), que va paso a paso desde cero.
 
@@ -121,7 +121,7 @@ En AWS real, un pedido cuesta unos **US$ 0,00044**. Un mes normal de 100.000 ped
 | --- | --- |
 | Infraestructura declarativa en Terraform | Carpeta `terraform/` |
 | 1. `terraform apply` contra Ministack | [Guía de inicio, paso 3](GUIA_INICIO.md#paso-3-desplegar-la-infraestructura-con-terraform) |
-| 2. Ejecución en entorno de nube | Ministack emula los servicios de AWS en local. El mismo código despliega en AWS real con `-var use_ministack=false` ([guía](GUIA_INICIO.md#desplegar-en-aws-real-opcional)) |
+| 2. Ejecución en entorno de nube | Se despliega en **AWS real** con el mismo código: workspace `aws` y `envs/aws.tfvars`, con estado separado del de Ministack. `terraform output -raw comando_demo_aws` entrega las variables para correr la demo contra AWS ([guía](GUIA_INICIO.md#desplegar-en-aws-real)). Ministack es el entorno local de ensayo; no es la nube |
 | 3. Transacción completa: archivo al storage, evento en la cola, cómputo y base de datos | Botón **Subir inventario a S3** del panel, o `python demo.py inventario` |
 | 3. Flujo de un pedido de punta a punta | Botones de pedido del panel, o `python demo.py pedido ok` |
 | 4. Consulta analítica final | Capa analítica como infraestructura (`terraform/analitica.tf`): DynamoDB Stream → `exportar-eventos` → S3 lake → Glue → Athena. Botón **Consultar en Athena** del panel, o `python demo.py analitica` |

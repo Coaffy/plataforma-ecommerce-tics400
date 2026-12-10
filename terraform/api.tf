@@ -92,7 +92,7 @@ resource "aws_api_gateway_integration" "put_stock" {
   type                    = "AWS"
   integration_http_method = "POST"
   uri                     = "arn:aws:apigateway:${var.region}:sqs:path/${local.cuenta}/${aws_sqs_queue.sync_stock.name}"
-  credentials             = aws_iam_role.api_gateway.arn
+  credentials             = local.rol_api_gateway_arn
   passthrough_behavior    = "NEVER"
 
   request_parameters = {

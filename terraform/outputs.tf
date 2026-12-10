@@ -43,5 +43,21 @@ output "glue_database" {
 }
 
 output "rol_analista_arn" {
-  value = aws_iam_role.analista.arn
+  description = "Rol de solo lectura analitica (null si se usa rol_existente_arn)."
+  value       = local.crear_roles ? aws_iam_role.analista[0].arn : null
+}
+
+output "comando_demo_aws" {
+  description = "Variables de entorno para correr demo.py y panel.py contra AWS real (CMD de Windows)."
+  value = var.use_ministack ? "Con Ministack no hace falta: demo.py y panel.py usan los valores por defecto." : join("\n", compact([
+    "set USAR_AWS_REAL=1",
+    "set AWS_DEFAULT_REGION=${var.region}",
+    "set API_URL=${aws_api_gateway_stage.demo.invoke_url}",
+    "set API_KEY=${var.api_key_tienda}",
+    "set BUCKET_INVENTARIO=${aws_s3_bucket.inventario.bucket}",
+    "set BUCKET_LAKE=${aws_s3_bucket.lake.bucket}",
+    "set ATHENA_WORKGROUP=${aws_athena_workgroup.analitica.name}",
+    "set GLUE_DATABASE=${aws_glue_catalog_database.analitica.name}",
+    local.crear_roles ? "set ROL_ANALISTA_ARN=${aws_iam_role.analista[0].arn}" : "",
+  ]))
 }

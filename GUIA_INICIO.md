@@ -10,6 +10,7 @@ Cómo levantar la plataforma en tu computador y correr la demo, paso a paso. Los
 | Terraform 1.5 o superior | Crea la infraestructura | `winget install Hashicorp.Terraform` |
 | Python 3.10 o superior | Corre el panel y los scripts de la demo | [python.org/downloads](https://www.python.org/downloads/) |
 | Git | Clona el repositorio | `winget install Git.Git` |
+| AWS CLI (solo para AWS real) | Configura las credenciales de AWS | `winget install Amazon.AWSCLI` |
 
 Después de instalar, **abre una terminal nueva** y revisa que todo responda:
 
@@ -138,8 +139,10 @@ Ministack pierde todo al apagarse, pero Terraform recuerda lo que creó en su ar
 
 ```
 docker compose down
-del terraform\terraform.tfstate*
+del terraform\terraform.tfstate terraform\terraform.tfstate.backup
 ```
+
+Se borran solo esos dos archivos: el estado de AWS real vive en `terraform\terraform.tfstate.d\aws\` y no se toca.
 
 Para levantar de nuevo, repite los pasos 2, 3 y 4. Antes de presentar conviene hacerlo así, para que la analítica parta vacía.
 
@@ -171,20 +174,79 @@ En el panel, el botón **Carga: 30 pedidos a la vez** hace lo mismo y deja ver c
 
 Para volver a la latencia normal: `terraform apply` (sin la variable).
 
-## Desplegar en AWS real (opcional)
+## Desplegar en AWS real
 
-Con credenciales de AWS configuradas (`aws configure`):
+El mismo código de Terraform despliega en una cuenta real de AWS. Ministack y AWS **no comparten estado**: cada entorno tiene su propio *workspace* de Terraform y su archivo de variables.
+
+| Entorno | Workspace | Archivo de variables | Dónde queda el estado |
+| --- | --- | --- | --- |
+| Ministack | `default` | `envs/ministack.tfvars` (son los valores por defecto) | `terraform/terraform.tfstate` |
+| AWS real | `aws` | `envs/aws.tfvars` | `terraform/terraform.tfstate.d/aws/terraform.tfstate` |
+
+Terraform se niega a aplicar si el workspace y el entorno no calzan (por ejemplo, `envs/aws.tfvars` en el workspace `default`). Así, un `apply` en un entorno nunca destruye los recursos del otro.
+
+### 1. Credenciales y variables
+
+Configura las credenciales con `aws configure` (o, en AWS Academy, copia las credenciales temporales del laboratorio a `%USERPROFILE%\.aws\credentials`). Revisa que respondan:
+
+```
+aws sts get-caller-identity
+```
+
+Edita `terraform\envs\aws.tfvars` y cambia los valores marcados con `CAMBIAR`:
+
+- `bucket_inventario` y `bucket_lake`: nombres únicos en todo AWS (agrega un sufijo propio). Los resultados de Athena quedan en `<bucket_lake>-resultados`.
+- `remitente`: SES envía un correo de verificación a esa dirección, y hay que confirmarlo antes de que salgan correos. Mientras la cuenta esté en el *sandbox* de SES, solo llegan correos a direcciones verificadas.
+- **Cuentas de laboratorio (AWS Academy):** no permiten crear roles IAM. Descomenta `rol_existente_arn` y pon el ARN del rol del laboratorio (por ejemplo `arn:aws:iam::<cuenta>:role/LabRole`). Con esa variable, ninguna Lambda, Step Functions ni API Gateway crea roles: todos usan ese ARN, y tampoco se crea `rol-analista`. Los roles de mínimo privilegio solo se crean cuando `rol_existente_arn` queda en `null`.
+- Si la cuenta tiene un límite bajo de concurrencia de Lambda, descomenta `concurrencia_reservada = false`.
+
+### 2. Desplegar
 
 ```
 cd terraform
-terraform apply -var use_ministack=false -var bucket_inventario=inventario-tiendas-TU-NOMBRE -var remitente=TU-CORREO@ejemplo.com
+terraform workspace new aws
+terraform apply -var-file=envs/aws.tfvars
 ```
 
-- El nombre del bucket debe ser único en todo AWS.
-- SES envía un correo de verificación a `remitente`; hay que confirmarlo antes de que salgan correos.
-- Si la cuenta tiene un límite bajo de concurrencia de Lambda (cuentas nuevas o de laboratorio), la concurrencia reservada puede fallar. En ese caso, pon `techo_pago` y `techo_sync_stock` en `null` dentro de `terraform/locals.tf`.
+La primera vez se usa `workspace new`. Las siguientes veces basta con `terraform workspace select aws`. Para ver en qué workspace estás: `terraform workspace show`.
 
-Para correr la demo contra AWS: `set USAR_AWS_REAL=1`, `set API_URL=<api_url del output>` y luego `python demo.py todo`. Los comandos `salud` y `correos` funcionan solo con Ministack.
+### 3. Correr la demo contra AWS
+
+Terraform imprime las variables exactas:
+
+```
+terraform output -raw comando_demo_aws
+```
+
+Muestra algo así; copia esas líneas y pégalas en la ventana de CMD donde vas a correr la demo:
+
+```
+set USAR_AWS_REAL=1
+set AWS_DEFAULT_REGION=us-east-1
+set API_URL=https://abc123.execute-api.us-east-1.amazonaws.com/demo
+set API_KEY=clave-tienda-demo-123
+set BUCKET_INVENTARIO=inventario-tiendas-tu-sufijo
+set BUCKET_LAKE=lake-pedidos-tu-sufijo
+set ATHENA_WORKGROUP=analitica-pedidos
+set GLUE_DATABASE=analitica_pedidos
+set ROL_ANALISTA_ARN=arn:aws:iam::123456789012:role/rol-analista
+```
+
+Después, desde la carpeta `demo`, `python demo.py todo` o `python panel.py` funcionan igual que con Ministack. Las diferencias:
+
+- `salud` revisa la identidad de AWS y que la API responda, en vez de la salud de Ministack.
+- `correos` y la tarjeta *Correos* del panel avisan que SES envía de verdad: hay que revisar la bandeja del destinatario.
+- La consulta analítica asume `rol-analista` si existe `ROL_ANALISTA_ARN`. Con `rol_existente_arn` usa tus credenciales.
+
+### 4. Volver a Ministack
+
+```
+terraform workspace select default
+```
+
+### 5. Al terminar: destruir todo en AWS
+
+Ver más abajo: [Después de la demo en AWS](#después-de-la-demo-en-aws-terraform-destroy).
 
 ## Si algo falla
 
@@ -192,9 +254,22 @@ Para correr la demo contra AWS: `set USAR_AWS_REAL=1`, `set API_URL=<api_url del
 | --- | --- |
 | `docker compose` no funciona | Abre Docker Desktop y espera a que diga *Engine running* |
 | El puerto 4566 está ocupado | Hay otro emulador corriendo (por ejemplo LocalStack). Revisa con `docker ps` y detenlo |
-| `terraform apply` falla después de reiniciar Docker | Ministack perdió su estado. Borra `terraform\terraform.tfstate*` y vuelve a correr `terraform apply` |
+| `terraform apply` falla después de reiniciar Docker | Ministack perdió su estado. Borra `terraform\terraform.tfstate` y `terraform\terraform.tfstate.backup` y vuelve a correr `terraform apply` |
+| `Resource precondition failed` en `guardia_entorno` | El workspace no calza con el entorno. Ministack: `terraform workspace select default`. AWS: `terraform workspace select aws` con `-var-file=envs/aws.tfvars` |
 | El panel dice *Ministack no responde* | Docker está cerrado o Ministack se detuvo: `docker compose up -d --wait` |
 | El puerto 8080 está ocupado | `set PANEL_PORT=8090` y vuelve a correr `python panel.py` |
 | `python` no se encuentra | Prueba con `py` en vez de `python` |
 | `ModuleNotFoundError: No module named 'boto3'` | `pip install boto3` |
 | Un pedido se queda en PENDIENTE | Revisa los logs: `docker logs ministack --tail 50` |
+
+## Después de la demo en AWS: `terraform destroy`
+
+Los recursos de AWS siguen cobrando mientras existan (poco, pero no cero: logs, almacenamiento, el historial de Step Functions). Al terminar la demo, **destrúyelos**:
+
+```
+cd terraform
+terraform workspace select aws
+terraform destroy -var-file=envs/aws.tfvars
+```
+
+Escribe `yes` y espera *Destroy complete*. Los buckets se vacían solos (`force_destroy`). Luego vuelve al workspace de Ministack con `terraform workspace select default`.

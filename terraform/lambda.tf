@@ -57,7 +57,7 @@ resource "aws_lambda_function" "fn" {
   for_each = local.config_lambdas
 
   function_name    = local.lambdas[each.key]
-  role             = aws_iam_role.lambda[each.key].arn
+  role             = local.rol_lambda_arn[each.key]
   runtime          = "python3.12"
   handler          = "app.handler"
   memory_size      = 256
@@ -66,7 +66,7 @@ resource "aws_lambda_function" "fn" {
   source_code_hash = data.archive_file.zip[each.key].output_base64sha256
 
   # Concurrencia reservada = techo (no cuesta). null = sin techo.
-  reserved_concurrent_executions = each.value.techo
+  reserved_concurrent_executions = var.concurrencia_reservada ? each.value.techo : null
 
   environment {
     variables = each.value.env
@@ -75,7 +75,7 @@ resource "aws_lambda_function" "fn" {
 
 resource "aws_lambda_function" "recibir_pedido" {
   function_name    = local.lambdas["recibir_pedido"]
-  role             = aws_iam_role.lambda["recibir_pedido"].arn
+  role             = local.rol_lambda_arn["recibir_pedido"]
   runtime          = "python3.12"
   handler          = "app.handler"
   memory_size      = 256
@@ -106,6 +106,9 @@ resource "aws_lambda_event_source_mapping" "sync_stock" {
   event_source_arn = aws_sqs_queue.sync_stock.arn
   function_name    = aws_lambda_function.fn["sync_stock"].arn
   batch_size       = 10
+
+  # El rol debe tener permisos sobre la cola antes de crear la conexion.
+  depends_on = [aws_iam_role_policy.lambda]
 }
 
 # API Gateway puede invocar recibir-pedido y consultar-pedido.
@@ -147,6 +150,6 @@ locals {
 resource "aws_sfn_state_machine" "coordinador" {
   name       = "coordinador-pedido"
   type       = "STANDARD"
-  role_arn   = aws_iam_role.coordinador.arn
+  role_arn   = local.rol_coordinador_arn
   definition = local.definicion_final
 }

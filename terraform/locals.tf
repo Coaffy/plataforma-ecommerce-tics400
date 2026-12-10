@@ -20,6 +20,14 @@ locals {
   }
   cap = local.capacidad[var.perfil]
 
+  # Roles: uno por componente, o el rol existente de la cuenta de laboratorio.
+  crear_roles         = var.rol_existente_arn == null
+  rol_coordinador_arn = local.crear_roles ? aws_iam_role.coordinador[0].arn : var.rol_existente_arn
+  rol_api_gateway_arn = local.crear_roles ? aws_iam_role.api_gateway[0].arn : var.rol_existente_arn
+  rol_lambda_arn = {
+    for k in keys(local.lambdas) : k => local.crear_roles ? aws_iam_role.lambda[k].arn : var.rol_existente_arn
+  }
+
   lambdas = {
     recibir_pedido   = "recibir-pedido"
     consultar_pedido = "consultar-pedido"
@@ -28,5 +36,18 @@ locals {
     notificacion     = "notificacion"
     sync_stock       = "sync-stock"
     exportar_eventos = "exportar-eventos"
+  }
+}
+
+# Guardia: el workspace "aws" solo despliega en AWS real y los demas solo en Ministack.
+# Evita que un apply con el estado equivocado destruya los recursos del otro entorno.
+resource "terraform_data" "guardia_entorno" {
+  input = terraform.workspace
+
+  lifecycle {
+    precondition {
+      condition     = terraform.workspace == "aws" ? !var.use_ministack : var.use_ministack
+      error_message = "Workspace y entorno no calzan. Ministack: workspace default con envs/ministack.tfvars. AWS real: workspace aws con envs/aws.tfvars (ver GUIA_INICIO.md)."
+    }
   }
 }

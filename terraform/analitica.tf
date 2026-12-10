@@ -83,6 +83,9 @@ resource "aws_lambda_event_source_mapping" "exportar_eventos" {
     "ReportBatchItemFailures",
   ]
 
+  # El rol debe poder leer el Stream antes de crear la conexion.
+  depends_on = [aws_iam_role_policy.lambda]
+
   filter_criteria {
     filter {
       pattern = jsonencode({

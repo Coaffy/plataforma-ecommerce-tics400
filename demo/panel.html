@@ -136,7 +136,7 @@
 <header>
   <div>
     <h1>Plataforma E-Commerce</h1>
-    <div class="sub">Demo en vivo sobre Ministack · TICS400 Arquitectura Cloud</div>
+    <div class="sub" id="subtitulo">Demo en vivo sobre Ministack · TICS400 Arquitectura Cloud</div>
   </div>
   <div class="estado">
     <span id="actualizado">—</span>
@@ -222,7 +222,7 @@
         <div class="cifra"><b id="qDlq">0</b><span>en DLQ</span></div>
       </div>
     </section>
-    <section class="card">
+    <section class="card" id="cardCorreos">
       <h2>Correos (SES)</h2>
       <div id="correos"><div class="vacio">Aún no se envían correos.</div></div>
     </section>
@@ -237,6 +237,7 @@
       </div>
       <button class="consultar" id="btnAnalitica">Consultar en Athena</button>
     </div>
+    <div class="hint" id="aLake"></div>
     <div class="hint" id="aInfo">Aún no se consulta. Los pedidos llegan al lake unos segundos después de terminar.</div>
     <div class="kpis">
       <div class="kpi oscuro"><b id="kTotal">0</b><span>pedidos</span></div>
@@ -387,6 +388,10 @@ function pintarCola(cola) {
 }
 
 function pintarCorreos(correos) {
+  if (correos === null) {
+    $("correos").innerHTML = `<div class="vacio">En AWS real SES envía los correos de verdad: revisa la bandeja del destinatario. Esta vista solo existe en Ministack.</div>`;
+    return;
+  }
   $("correos").innerHTML = correos.length
     ? correos.map((m) => `<div class="correo">${esc(m.asunto)}<small>para ${esc(m.para)}</small></div>`).join("")
     : `<div class="vacio">Aún no se envían correos.</div>`;
@@ -418,8 +423,11 @@ function pintarAnalitica(a) {
 async function refrescar() {
   try {
     const d = await (await fetch("/api/estado")).json();
+    const nombre = d.entorno === "aws" ? "AWS real" : "Ministack";
     $("dot").classList.toggle("on", d.ministack);
-    $("txtEstado").textContent = d.ministack ? "Ministack conectado" : "Ministack no responde";
+    $("txtEstado").textContent = d.ministack ? `${nombre} conectado` : `${nombre} no responde`;
+    $("subtitulo").textContent = `Demo en vivo sobre ${nombre} · TICS400 Arquitectura Cloud`;
+    $("aLake").textContent = d.lake == null ? "" : `Archivos en el data lake: ${d.lake}`;
     $("actualizado").textContent = "actualizado " + new Date().toLocaleTimeString("es-CL", { hour12: false });
     pintarPedidos(d.pedidos);
     pintarStock(d.stock);

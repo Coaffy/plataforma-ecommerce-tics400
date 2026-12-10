@@ -38,12 +38,16 @@ ENDPOINT = os.environ.get("MINISTACK_URL", "http://localhost:4566")
 API_URL = os.environ.get("API_URL", f"{ENDPOINT}/_aws/execute-api/ecommerce/demo")
 API_KEY = os.environ.get("API_KEY", "clave-tienda-demo-123")
 BUCKET = os.environ.get("BUCKET_INVENTARIO", "inventario-tiendas")
+BUCKET_LAKE = os.environ.get("BUCKET_LAKE", "lake-pedidos")
 TIENDA = "tienda-demo"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
+# USAR_AWS_REAL=1: se usan las credenciales de "aws configure" y la region de AWS_DEFAULT_REGION.
+# Las variables exactas las imprime: terraform output -raw comando_demo_aws
+EN_AWS = os.environ.get("USAR_AWS_REAL") == "1"
 AWS = dict(endpoint_url=ENDPOINT, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test")
-if os.environ.get("USAR_AWS_REAL") == "1":
-    AWS = {}
+if EN_AWS:
+    AWS = {"region_name": os.environ.get("AWS_DEFAULT_REGION", "us-east-1")}
 
 
 def cliente(servicio):
@@ -84,6 +88,13 @@ def mostrar_stock():
 # ---------------------------------------------------------------- comandos
 
 def salud():
+    if EN_AWS:
+        titulo("AWS real")
+        ident = cliente("sts").get_caller_identity()
+        print(f"  Cuenta {ident['Account']} como {ident['Arn']}")
+        codigo, _ = api("GET", "/pedidos/no-existe")
+        print(f"  API {API_URL} -> GET de prueba responde {codigo} (404 = la API y la API key funcionan)")
+        return
     titulo("Ministack")
     try:
         with urllib.request.urlopen(f"{ENDPOINT}/_ministack/health", timeout=5) as r:
@@ -263,6 +274,11 @@ def carga(n=30):
 
 
 def correos():
+    if EN_AWS:
+        titulo("Correos")
+        print("  En AWS real SES los envia de verdad: revisa la bandeja del destinatario.")
+        print("  (En modo sandbox, SES solo entrega a direcciones verificadas.)")
+        return
     titulo("Correos enviados por SES (Ministack no los envia de verdad: los guarda)")
     with urllib.request.urlopen(f"{ENDPOINT}/_ministack/ses/messages", timeout=5) as r:
         datos = json.loads(r.read())["messages"]

@@ -87,7 +87,7 @@ resource "aws_sqs_queue_policy" "sync_stock" {
       {
         Sid       = "DesdeApiGateway"
         Effect    = "Allow"
-        Principal = { AWS = aws_iam_role.api_gateway.arn }
+        Principal = { AWS = local.rol_api_gateway_arn }
         Action    = "sqs:SendMessage"
         Resource  = aws_sqs_queue.sync_stock.arn
       }
