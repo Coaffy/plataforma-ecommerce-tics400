@@ -71,11 +71,16 @@ Cada actualización trae una **versión**; si llega una más vieja que la guarda
 | Un rol IAM por componente | Cada rol tiene permisos solo sobre los recursos que usa |
 | Perfil `normal` / `cyber` | Una variable de Terraform sube los límites de la API para un evento de alta demanda |
 
+## Costos
+
+En AWS real, un pedido cuesta unos **US$ 0,00044**. Un mes normal de 100.000 pedidos sale **≈ US$ 47** y un Cyber de 3 días con 600.000 pedidos, **≈ US$ 270**. El detalle por servicio y los supuestos están en [COSTOS.md](COSTOS.md).
+
 ## Estructura del repositorio
 
 ```
 .
 ├── GUIA_INICIO.md            Paso a paso para levantar y usar la demo
+├── COSTOS.md                 Costos estimados en AWS, por pedido, mes normal y Cyber
 ├── docker-compose.yml        Ministack (emulador de AWS) en http://localhost:4566
 │
 ├── terraform/                Infraestructura como código
