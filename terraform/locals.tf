@@ -20,6 +20,17 @@ locals {
   }
   cap = local.capacidad[var.perfil]
 
+  # Resolucion de la tienda a partir de la API key (aislamiento entre tiendas).
+  # AWS: API Gateway entrega apiKeyId al Lambda (requestContext) y al template de SQS ($context).
+  # Ministack (plan B): no entrega apiKeyId; se usa el header x-api-key, que API Gateway ya valido,
+  # y se compara su sha256, para no guardar las claves en texto plano en las Lambdas.
+  tiendas_por_key_id       = { for t, k in aws_api_gateway_api_key.tienda : k.id => t }
+  tiendas_por_clave_sha256 = var.use_ministack ? { for t, k in var.tiendas : sha256(k) => t } : {}
+  env_tiendas = {
+    TIENDAS_POR_KEY_ID       = jsonencode(local.tiendas_por_key_id)
+    TIENDAS_POR_CLAVE_SHA256 = jsonencode(local.tiendas_por_clave_sha256)
+  }
+
   # Roles: uno por componente, o el rol existente de la cuenta de laboratorio.
   crear_roles         = var.rol_existente_arn == null
   rol_coordinador_arn = local.crear_roles ? aws_iam_role.coordinador[0].arn : var.rol_existente_arn

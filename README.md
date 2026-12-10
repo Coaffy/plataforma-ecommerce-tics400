@@ -64,6 +64,12 @@ La tienda es dueña de su inventario físico y lo informa de dos maneras:
 
 Cada actualización trae una **versión**; si llega una más vieja que la guardada, se descarta. El stock disponible se calcula como *stock físico − unidades reservadas*, para no perder las reservas en curso.
 
+### Seguridad
+
+- **Aislamiento entre tiendas.** Cada tienda tiene su propia API key (variable `tiendas` → una `aws_api_gateway_api_key` por tienda). La tienda de cada solicitud sale de la key, nunca del body: `POST /pedidos` responde **403** si el body trae otra tienda, `GET /pedidos/{id}` responde 404 si el pedido es de otra tienda, y en `PUT /stock/{sku}` el sku sale del path y la tienda de la key (API Gateway los pone como atributos del mensaje). Un archivo de inventario solo actualiza las filas de la tienda dueña de su carpeta (`<tienda>/archivo.csv`).
+- **IAM sin comodines críticos.** Cada función tiene su rol, su log group (`/aws/lambda/<nombre>`, 14 días de retención) y permisos de logs solo sobre ese grupo. SES solo puede enviar desde la identidad del remitente. API Gateway solo puede invocar cada Lambda por su ruta exacta. El único `Resource = "*"` es `dynamodb:ListStreams`, que AWS no permite acotar por recurso (está justificado en `iam.tf`).
+- **Datos sensibles en Step Functions.** Step Functions guarda la entrada de cada ejecución en su historial. Por eso el email del cliente **no** viaja en la entrada: `notificacion` lo lee de la tabla `pedidos` con `GetItem`. El `tokenPago` sí viaja: es un **token de un solo uso emitido por la pasarela** (no el número de tarjeta), así que el historial de Step Functions lo contiene, pero no sirve para un segundo cobro. Nunca se guarda en la tabla ni se escribe en los logs.
+
 ### Decisiones de diseño
 
 | Decisión | Por qué |
@@ -133,4 +139,5 @@ En AWS real, un pedido cuesta unos **US$ 0,00044**. Un mes normal de 100.000 ped
 - **Correos y webhook:** Ministack guarda los correos en vez de enviarlos, y el webhook a la tienda solo se registra en el log mientras `webhook_url` esté vacío.
 - **Athena:** Ministack lo emula con DuckDB, por eso `docker-compose.yml` usa la imagen `-full` con versión fija. DuckDB no tiene algunas funciones de Athena/Trino (por ejemplo `from_iso8601_timestamp`). Por eso `exportar-eventos` calcula el tiempo de proceso en milisegundos al exportar, y las consultas usan solo SQL que funciona en ambos motores.
 - **Throttling de Lambda:** Ministack sí aplica la concurrencia reservada, pero Step Functions informa el rechazo como `Lambda.Unknown` (con `TooManyRequestsException` en la causa), en vez de `Lambda.TooManyRequestsException`. Por eso, solo cuando `use_ministack = true`, Terraform agrega `Lambda.Unknown` al mismo `Retry` de throttling (en `lambda.tf`). La definición que se despliega en AWS no lo incluye. Ministack acepta `MaxDelaySeconds` y `JitterStrategy`.
+- **Tienda desde la API key:** en AWS, API Gateway entrega el `apiKeyId` validado a la Lambda (`requestContext.identity.apiKeyId`) y al template de SQS (`$context.identity.apiKeyId`), y las funciones lo traducen a la tienda. Ministack valida la API key (sin key o con una key falsa responde 403), pero no entrega `apiKeyId`, y su VTL no tiene `#if`. Plan B, solo con `use_ministack = true`: las funciones usan el header `x-api-key` (que API Gateway ya validó) y lo comparan por su sha256 con el mapa de tiendas, y `PUT /stock` agrega la key validada como atributo del mensaje. En AWS ese atributo no existe y el mapa por sha256 queda vacío.
 - **Concurrencia aprovisionada:** para el perfil `cyber` está escrita y comentada en `terraform/lambda.tf`, porque Ministack no la emula.

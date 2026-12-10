@@ -343,7 +343,6 @@
         "tipo": "confirmado",
         "idPedido.$": "$.idPedido",
         "tienda.$": "$.tienda",
-        "emailCliente.$": "$.emailCliente",
         "monto.$": "$.monto",
         "items.$": "$.items"
       },
@@ -512,7 +511,6 @@
       "Parameters": {
         "tipo": "rechazado",
         "idPedido.$": "$.idPedido",
-        "emailCliente.$": "$.emailCliente",
         "motivo.$": "$.error.Error"
       },
       "ResultPath": null,

@@ -6,8 +6,13 @@ output "api_url" {
 }
 
 output "api_key" {
-  description = "API key de la tienda de la demo (va en el header x-api-key)."
-  value       = var.api_key_tienda
+  description = "API key de tienda-demo (va en el header x-api-key)."
+  value       = var.tiendas["tienda-demo"]
+}
+
+output "tiendas" {
+  description = "Tiendas habilitadas (cada una con su API key y su limite en el plan de uso)."
+  value       = keys(var.tiendas)
 }
 
 output "bucket_inventario" {
@@ -53,7 +58,7 @@ output "comando_demo_aws" {
     "set USAR_AWS_REAL=1",
     "set AWS_DEFAULT_REGION=${var.region}",
     "set API_URL=${aws_api_gateway_stage.demo.invoke_url}",
-    "set API_KEY=${var.api_key_tienda}",
+    "set API_KEY=${var.tiendas["tienda-demo"]}",
     "set BUCKET_INVENTARIO=${aws_s3_bucket.inventario.bucket}",
     "set BUCKET_LAKE=${aws_s3_bucket.lake.bucket}",
     "set ATHENA_WORKGROUP=${aws_athena_workgroup.analitica.name}",

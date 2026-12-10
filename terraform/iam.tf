@@ -11,33 +11,22 @@ data "aws_iam_policy_document" "asume_lambda" {
   }
 }
 
-# Politica comun de logs (en vez de repetirla en cada rol).
-resource "aws_iam_policy" "logs_comun" {
-  count = local.crear_roles ? 1 : 0
-  name  = "logs-comun"
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
-      Resource = "arn:aws:logs:${var.region}:${local.cuenta}:log-group:/aws/lambda/*"
-    }]
-  })
-}
-
 resource "aws_iam_role" "lambda" {
   for_each           = local.crear_roles ? local.lambdas : {}
   name               = "rol-${each.value}"
   assume_role_policy = data.aws_iam_policy_document.asume_lambda.json
 }
 
-resource "aws_iam_role_policy_attachment" "logs" {
-  for_each   = local.crear_roles ? local.lambdas : {}
-  role       = aws_iam_role.lambda[each.key].name
-  policy_arn = aws_iam_policy.logs_comun[0].arn
-}
-
 locals {
+  # Cada funcion escribe solo en su propio log group (lo crea Terraform: no hace falta CreateLogGroup).
+  logs_propios = {
+    for k, g in aws_cloudwatch_log_group.lambda : k => {
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = "${g.arn}:*"
+    }
+  }
+
   politicas_lambda = {
     recibir_pedido = [
       { Effect = "Allow", Action = ["dynamodb:PutItem", "dynamodb:GetItem"], Resource = aws_dynamodb_table.pedidos.arn },
@@ -53,7 +42,13 @@ locals {
       { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = aws_ssm_parameter.clave_pasarela.arn },
     ]
     notificacion = [
-      { Effect = "Allow", Action = ["ses:SendEmail"], Resource = "*", Condition = { StringEquals = { "ses:FromAddress" = var.remitente } } },
+      { Effect = "Allow", Action = ["dynamodb:GetItem"], Resource = aws_dynamodb_table.pedidos.arn },
+      {
+        Effect    = "Allow"
+        Action    = ["ses:SendEmail"]
+        Resource  = aws_ses_email_identity.remitente.arn
+        Condition = { StringEquals = { "ses:FromAddress" = var.remitente } }
+      },
       { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = aws_ssm_parameter.secreto_webhook.arn },
     ]
     sync_stock = [
@@ -81,7 +76,7 @@ resource "aws_iam_role_policy" "lambda" {
   role     = aws_iam_role.lambda[each.key].id
   policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = local.politicas_lambda[each.key]
+    Statement = concat([local.logs_propios[each.key]], local.politicas_lambda[each.key])
   })
 }
 

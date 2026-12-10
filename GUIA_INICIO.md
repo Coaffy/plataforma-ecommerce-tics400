@@ -116,6 +116,7 @@ Desde la carpeta `demo`:
 | `python demo.py pedido caida` | La pasarela no responde: 3 reintentos y compensación |
 | `python demo.py pedido duplicado` | El mismo pedido dos veces: no se duplica |
 | `python demo.py stock GORRO-007 10 2` | `PUT /stock/{sku}` con stock físico 10, versión 2 |
+| `python demo.py aislamiento` | Con la key de una tienda no se puede crear, leer ni cambiar el stock de otra |
 | `python demo.py carga 30` | 30 pedidos concurrentes: cuántos terminan CONFIRMADO o RECHAZADO y con qué motivo |
 | `python demo.py correos` | Correos que guardó SES |
 | `python demo.py analitica` | Consulta analítica final |

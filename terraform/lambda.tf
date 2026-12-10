@@ -13,7 +13,7 @@ locals {
     consultar_pedido = {
       timeout = 5
       techo   = null
-      env     = tomap({ TABLA_PEDIDOS = aws_dynamodb_table.pedidos.name })
+      env     = merge({ TABLA_PEDIDOS = aws_dynamodb_table.pedidos.name }, local.env_tiendas)
     }
     stock = {
       timeout = 10
@@ -32,6 +32,7 @@ locals {
       timeout = 15
       techo   = null
       env = tomap({
+        TABLA_PEDIDOS         = aws_dynamodb_table.pedidos.name
         REMITENTE             = var.remitente
         WEBHOOK_URL           = var.webhook_url
         PARAM_SECRETO_WEBHOOK = aws_ssm_parameter.secreto_webhook.name
@@ -40,7 +41,7 @@ locals {
     sync_stock = {
       timeout = 30
       techo   = local.cap.techo_sync_stock
-      env     = tomap({ TABLA_STOCK = aws_dynamodb_table.stock.name })
+      env     = merge({ TABLA_STOCK = aws_dynamodb_table.stock.name }, local.env_tiendas)
     }
     exportar_eventos = {
       timeout = 30
@@ -51,6 +52,13 @@ locals {
       })
     }
   }
+}
+
+# Un log group por funcion, con retencion acotada (acota el costo de almacenamiento de logs).
+resource "aws_cloudwatch_log_group" "lambda" {
+  for_each          = local.lambdas
+  name              = "/aws/lambda/${each.value}"
+  retention_in_days = 14
 }
 
 resource "aws_lambda_function" "fn" {
@@ -71,6 +79,8 @@ resource "aws_lambda_function" "fn" {
   environment {
     variables = each.value.env
   }
+
+  depends_on = [aws_cloudwatch_log_group.lambda]
 }
 
 resource "aws_lambda_function" "recibir_pedido" {
@@ -83,11 +93,13 @@ resource "aws_lambda_function" "recibir_pedido" {
   filename         = data.archive_file.zip["recibir_pedido"].output_path
   source_code_hash = data.archive_file.zip["recibir_pedido"].output_base64sha256
 
+  depends_on = [aws_cloudwatch_log_group.lambda]
+
   environment {
-    variables = {
+    variables = merge({
       TABLA_PEDIDOS     = aws_dynamodb_table.pedidos.name
       STATE_MACHINE_ARN = aws_sfn_state_machine.coordinador.arn
-    }
+    }, local.env_tiendas)
   }
 }
 
@@ -117,7 +129,7 @@ resource "aws_lambda_permission" "api_recibir" {
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.recibir_pedido.function_name
   principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_api_gateway_rest_api.pedidos.execution_arn}/*/*"
+  source_arn    = "${aws_api_gateway_rest_api.pedidos.execution_arn}/*/POST/pedidos"
 }
 
 resource "aws_lambda_permission" "api_consultar" {
@@ -125,7 +137,7 @@ resource "aws_lambda_permission" "api_consultar" {
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.fn["consultar_pedido"].function_name
   principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_api_gateway_rest_api.pedidos.execution_arn}/*/*"
+  source_arn    = "${aws_api_gateway_rest_api.pedidos.execution_arn}/*/GET/pedidos/*"
 }
 
 # ---------- Coordinador (director de orquesta) ----------

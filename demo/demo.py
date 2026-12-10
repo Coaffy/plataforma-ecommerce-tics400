@@ -9,6 +9,7 @@ Uso (desde la carpeta demo):
     python demo.py pedido caida          La pasarela no responde: 3 reintentos y compensacion
     python demo.py pedido duplicado      La tienda reenvia el mismo pedido: no se duplica
     python demo.py stock GORRO-007 10 2  PUT /stock/{sku}: la tienda informa stock fisico 10, version 2
+    python demo.py aislamiento           Una API key no puede actuar a nombre de otra tienda
     python demo.py carga 30              30 pedidos concurrentes: cuantos se confirman y por que se rechazan
     python demo.py correos               Correos que envio SES (solo Ministack)
     python demo.py analitica             Consulta analitica en Athena sobre el data lake
@@ -37,6 +38,7 @@ except Exception:
 ENDPOINT = os.environ.get("MINISTACK_URL", "http://localhost:4566")
 API_URL = os.environ.get("API_URL", f"{ENDPOINT}/_aws/execute-api/ecommerce/demo")
 API_KEY = os.environ.get("API_KEY", "clave-tienda-demo-123")
+API_KEY_OTRA = os.environ.get("API_KEY_OTRA", "clave-tienda-norte-456")  # key de tienda-norte
 BUCKET = os.environ.get("BUCKET_INVENTARIO", "inventario-tiendas")
 BUCKET_LAKE = os.environ.get("BUCKET_LAKE", "lake-pedidos")
 TIENDA = "tienda-demo"
@@ -58,10 +60,10 @@ def titulo(texto):
     print("\n" + "=" * 70 + f"\n  {texto}\n" + "=" * 70)
 
 
-def api(metodo, ruta, cuerpo=None):
+def api(metodo, ruta, cuerpo=None, clave=None):
     datos = json.dumps(cuerpo).encode() if cuerpo is not None else None
     req = urllib.request.Request(API_URL + ruta, data=datos, method=metodo,
-                                 headers={"Content-Type": "application/json", "x-api-key": API_KEY})
+                                 headers={"Content-Type": "application/json", "x-api-key": clave or API_KEY})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read() or b"{}")
@@ -273,6 +275,34 @@ def carga(n=30):
         print(f"  Reintentos por Lambda.TooManyRequestsException (techo de pago): {reint}")
 
 
+def aislamiento():
+    titulo("Aislamiento entre tiendas: la tienda sale de la API key, no del body")
+    cuerpo = {"tienda": "tienda-norte", "claveIdempotencia": f"intruso-{int(time.time())}",
+              "cliente": {"email": "cliente@ejemplo.cl"}, "tokenPago": "tok_aprobada",
+              "items": [{"sku": "POLERA-001", "cantidad": 1, "precio": 12990}]}
+    codigo, resp = api("POST", "/pedidos", cuerpo)
+    print(f"  Key de tienda-demo, body dice tienda-norte -> POST /pedidos {codigo}  {resp}")
+
+    cuerpo.update(tienda="tienda-demo", claveIdempotencia=f"propio-{int(time.time())}")
+    codigo, resp = api("POST", "/pedidos", cuerpo)
+    print(f"  Key de tienda-demo, pedido propio            -> POST /pedidos {codigo}")
+    if codigo == 202:
+        id_pedido = resp["idPedido"]
+        c1, _ = api("GET", f"/pedidos/{id_pedido}")
+        c2, r2 = api("GET", f"/pedidos/{id_pedido}", clave=API_KEY_OTRA)
+        print(f"  GET /pedidos/{id_pedido} con la key de tienda-demo  -> {c1}")
+        print(f"  GET /pedidos/{id_pedido} con la key de tienda-norte -> {c2}  {r2}")
+
+    actual = cliente("dynamodb").get_item(TableName="stock", Key={"pk": {"S": f"{TIENDA}#GORRO-007"}}).get("Item", {})
+    version = int(actual.get("versionTienda", {}).get("N", "0")) + 1
+    codigo, _ = api("PUT", "/stock/GORRO-007", {"tienda": "tienda-norte", "sku": "OTRO-SKU", "fisico": 7,
+                                                 "version": version})
+    print(f"\n  PUT /stock/GORRO-007 con key de tienda-demo y body tienda-norte / OTRO-SKU -> {codigo}")
+    print("  sync-stock usa la tienda de la key y el sku del path: se actualiza tienda-demo#GORRO-007")
+    time.sleep(5)
+    mostrar_stock()
+
+
 def correos():
     if EN_AWS:
         titulo("Correos")
@@ -341,7 +371,8 @@ def todo():
 
 if __name__ == "__main__":
     comandos = {"salud": salud, "inventario": inventario, "pedido": pedido, "stock": stock,
-                "correos": correos, "analitica": analitica, "carga": carga, "todo": todo}
+                "correos": correos, "analitica": analitica, "carga": carga, "aislamiento": aislamiento,
+                "todo": todo}
     if len(sys.argv) < 2 or sys.argv[1] not in comandos:
         print(__doc__)
         sys.exit(0)

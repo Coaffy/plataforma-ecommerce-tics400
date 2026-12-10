@@ -38,10 +38,27 @@ variable "remitente" {
   default     = "pedidos@tienda-demo.cl"
 }
 
-variable "api_key_tienda" {
-  description = "API key de la tienda de la demo."
-  type        = string
-  default     = "clave-tienda-demo-123"
+variable "tiendas" {
+  description = <<-EOT
+    Tiendas habilitadas y su API key (tienda => clave). Cada tienda recibe su propia API key en
+    API Gateway, y la tienda de cada solicitud se deduce de la key, no del body.
+    Son claves de demo: en produccion se generan en API Gateway y se entregan por un canal seguro.
+  EOT
+  type        = map(string)
+  default = {
+    "tienda-demo"  = "clave-tienda-demo-123"
+    "tienda-norte" = "clave-tienda-norte-456"
+  }
+
+  validation {
+    condition     = alltrue([for t in keys(var.tiendas) : can(regex("^[a-z0-9-]{1,30}$", t))])
+    error_message = "Cada tienda debe tener solo minusculas, numeros y guiones (maximo 30)."
+  }
+
+  validation {
+    condition     = alltrue([for k in values(var.tiendas) : length(k) >= 20])
+    error_message = "API Gateway exige claves de al menos 20 caracteres."
+  }
 }
 
 variable "webhook_url" {

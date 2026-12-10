@@ -99,8 +99,25 @@ resource "aws_api_gateway_integration" "put_stock" {
     "integration.request.header.Content-Type" = "'application/x-www-form-urlencoded'"
   }
 
+  # La tienda y el sku no salen del body: viajan como atributos del mensaje, puestos por API Gateway.
+  #   sku       = parametro del path
+  #   apiKeyId  = id de la API key que API Gateway ya valido (sync-stock lo traduce a la tienda)
+  #   claveApi  = solo en Ministack (plan B): no modela $context.identity.apiKeyId, asi que se pasa la
+  #               key validada y sync-stock compara su sha256. En AWS este atributo no existe.
   request_templates = {
-    "application/json" = "Action=SendMessage&MessageBody=$util.urlEncode($input.body)"
+    "application/json" = join("&", compact([
+      "Action=SendMessage",
+      "MessageBody=$util.urlEncode($input.body)",
+      "MessageAttribute.1.Name=sku",
+      "MessageAttribute.1.Value.DataType=String",
+      "MessageAttribute.1.Value.StringValue=$util.urlEncode($input.params('sku'))",
+      "MessageAttribute.2.Name=apiKeyId",
+      "MessageAttribute.2.Value.DataType=String",
+      "MessageAttribute.2.Value.StringValue=$util.urlEncode(\"id:$context.identity.apiKeyId\")",
+      var.use_ministack ? "MessageAttribute.3.Name=claveApi" : "",
+      var.use_ministack ? "MessageAttribute.3.Value.DataType=String" : "",
+      var.use_ministack ? "MessageAttribute.3.Value.StringValue=$util.urlEncode($input.params('x-api-key'))" : "",
+    ]))
   }
 }
 
@@ -159,9 +176,10 @@ resource "aws_api_gateway_stage" "demo" {
 
 # ---------- Una API key por tienda + plan de uso (limite por tienda) ----------
 
-resource "aws_api_gateway_api_key" "tienda_demo" {
-  name  = "tienda-demo"
-  value = var.api_key_tienda
+resource "aws_api_gateway_api_key" "tienda" {
+  for_each = var.tiendas
+  name     = each.key
+  value    = each.value
 }
 
 resource "aws_api_gateway_usage_plan" "tiendas" {
@@ -178,8 +196,9 @@ resource "aws_api_gateway_usage_plan" "tiendas" {
   }
 }
 
-resource "aws_api_gateway_usage_plan_key" "tienda_demo" {
-  key_id        = aws_api_gateway_api_key.tienda_demo.id
+resource "aws_api_gateway_usage_plan_key" "tienda" {
+  for_each      = aws_api_gateway_api_key.tienda
+  key_id        = each.value.id
   key_type      = "API_KEY"
   usage_plan_id = aws_api_gateway_usage_plan.tiendas.id
 }
