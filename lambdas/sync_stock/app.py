@@ -7,7 +7,15 @@ Recibe dos tipos de mensaje:
      la tienda y el sku vienen en atributos que pone API Gateway (la API key y el path).
 
 Para cada producto: disponible = fisico - reservado. La version descarta
-actualizaciones que llegan tarde o fuera de orden.
+actualizaciones que llegan tarde o fuera de orden. Si el stock fisico es menor
+que lo ya reservado, disponible queda en 0 (nunca negativo) y se registra una
+advertencia: las reservas en curso se respetan.
+
+Cada fila se valida; una fila invalida se descarta con una advertencia (no se
+reintenta, porque reintentar no la arregla). Si un mensaje falla por algo
+transitorio o no se puede leer, se informa solo ese mensaje en
+batchItemFailures (ReportBatchItemFailures): el resto del lote se confirma y
+no vuelve a la cola ni a la DLQ.
 """
 import csv
 import hashlib
@@ -26,26 +34,54 @@ TIENDAS_POR_KEY_ID = json.loads(os.environ.get("TIENDAS_POR_KEY_ID") or "{}")
 TIENDAS_POR_CLAVE_SHA256 = json.loads(os.environ.get("TIENDAS_POR_CLAVE_SHA256") or "{}")
 
 
-def _aplicar(tienda, sku, fisico, version):
+def _validar(f):
+    """Devuelve (tienda, sku, fisico, version) o None si la fila no es valida."""
     try:
+        tienda, sku = str(f.get("tienda") or "").strip(), str(f.get("sku") or "").strip()
+        fisico, version = int(str(f.get("fisico")).strip()), int(str(f.get("version")).strip())
+    except (TypeError, ValueError):
+        return None
+    if not tienda or not sku or fisico < 0 or version < 1:
+        return None
+    return tienda, sku, fisico, version
+
+
+def _aplicar(tienda, sku, fisico, version):
+    clave = {"pk": {"S": f"{tienda}#{sku}"}}
+    valores = {
+        ":fisico": {"N": str(fisico)},
+        ":cero": {"N": "0"},
+        ":v": {"N": str(version)},
+        ":t": {"S": tienda},
+        ":s": {"S": sku},
+    }
+    try:
+        # Caso normal: version nueva y el fisico alcanza para lo reservado.
         ddb.update_item(
-            TableName=TABLA_STOCK,
-            Key={"pk": {"S": f"{tienda}#{sku}"}},
+            TableName=TABLA_STOCK, Key=clave,
             UpdateExpression=(
                 "SET disponible = :fisico - if_not_exists(reservado, :cero), "
                 "reservado = if_not_exists(reservado, :cero), "
                 "versionTienda = :v, tienda = :t, sku = :s"
             ),
-            ConditionExpression="attribute_not_exists(pk) OR versionTienda < :v",
-            ExpressionAttributeValues={
-                ":fisico": {"N": str(int(fisico))},
-                ":cero": {"N": "0"},
-                ":v": {"N": str(int(version))},
-                ":t": {"S": tienda},
-                ":s": {"S": sku},
-            },
+            ConditionExpression=("(attribute_not_exists(pk) OR versionTienda < :v) "
+                                 "AND (attribute_not_exists(reservado) OR reservado <= :fisico)"),
+            ExpressionAttributeValues=valores,
         )
         return "aplicado"
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+    try:
+        # Version nueva, pero hay mas unidades reservadas que fisicas: disponible = 0.
+        ddb.update_item(
+            TableName=TABLA_STOCK, Key=clave,
+            UpdateExpression="SET disponible = :cero, versionTienda = :v, tienda = :t, sku = :s",
+            ConditionExpression="versionTienda < :v AND reservado > :fisico",
+            ExpressionAttributeValues=valores,
+        )
+        print(f"ADVERTENCIA: {tienda}#{sku} tiene fisico {fisico} menor que lo reservado; disponible queda en 0")
+        return "aplicado con disponible 0 (fisico < reservado)"
     except ClientError as e:
         if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
             return "descartado (version vieja)"
@@ -93,18 +129,33 @@ def _fila_de_api(mensaje, cuerpo):
     return [{"tienda": tienda, "sku": sku, "fisico": cuerpo.get("fisico"), "version": cuerpo.get("version")}]
 
 
-def handler(event, context):
+def _procesar(mensaje):
+    cuerpo = json.loads(mensaje["body"])
+    if "Records" in cuerpo:  # evento de S3
+        filas = [f for r in cuerpo["Records"] if r.get("eventSource") == "aws:s3" for f in _filas_de_s3(r)]
+    elif cuerpo.get("Event") == "s3:TestEvent":
+        return []
+    else:  # PUT /stock/{sku}
+        filas = _fila_de_api(mensaje, cuerpo)
     resumen = []
-    for mensaje in event["Records"]:
-        cuerpo = json.loads(mensaje["body"])
-        if "Records" in cuerpo:  # evento de S3
-            filas = [f for r in cuerpo["Records"] if r.get("eventSource") == "aws:s3" for f in _filas_de_s3(r)]
-        elif cuerpo.get("Event") == "s3:TestEvent":
+    for f in filas:
+        valida = _validar(f)
+        if not valida:
+            print(f"ADVERTENCIA: fila invalida, se descarta: {f}")
+            resumen.append(f"{f.get('tienda')}#{f.get('sku')}: descartado (fila invalida)")
             continue
-        else:  # PUT /stock/{sku}
-            filas = _fila_de_api(mensaje, cuerpo)
-        for f in filas:
-            resultado = _aplicar(f["tienda"], f["sku"], f["fisico"], f["version"])
-            resumen.append(f"{f['tienda']}#{f['sku']}: {resultado}")
-    print("\n".join(resumen))
-    return {"procesados": len(resumen)}
+        resumen.append(f"{valida[0]}#{valida[1]}: {_aplicar(*valida)}")
+    return resumen
+
+
+def handler(event, context):
+    resumen, fallidos = [], []
+    for mensaje in event["Records"]:
+        try:
+            resumen.extend(_procesar(mensaje))
+        except Exception as e:  # solo este mensaje vuelve a la cola (y a la DLQ si sigue fallando)
+            print(f"ERROR en el mensaje {mensaje.get('messageId')}: {type(e).__name__}: {e}")
+            fallidos.append({"itemIdentifier": mensaje["messageId"]})
+    if resumen:
+        print("\n".join(resumen))
+    return {"batchItemFailures": fallidos}

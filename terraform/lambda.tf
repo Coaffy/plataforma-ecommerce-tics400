@@ -119,6 +119,9 @@ resource "aws_lambda_event_source_mapping" "sync_stock" {
   function_name    = aws_lambda_function.fn["sync_stock"].arn
   batch_size       = 10
 
+  # Un mensaje malo no hace reprocesar el lote completo: la Lambda informa solo los fallidos.
+  function_response_types = ["ReportBatchItemFailures"]
+
   # El rol debe tener permisos sobre la cola antes de crear la conexion.
   depends_on = [aws_iam_role_policy.lambda]
 }

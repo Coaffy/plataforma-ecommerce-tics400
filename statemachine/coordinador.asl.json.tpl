@@ -1,5 +1,5 @@
 {
-  "Comment": "coordinador-pedido: saga orquestada (stock -> pago -> confirmacion -> avisos) con compensaciones",
+  "Comment": "coordinador-pedido: saga orquestada (stock -> pago -> confirmacion -> avisos) con compensaciones. Todo camino termina en CONFIRMADO, RECHAZADO o REQUIERE_REVISION escrito en la tabla.",
   "StartAt": "ReservarStock",
   "States": {
     "ReservarStock": {
@@ -96,7 +96,16 @@
           "BackoffRate": 2.0
         }
       ],
-      "Next": "AutorizarPago"
+      "Next": "AutorizarPago",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "LiberarStock"
+        }
+      ]
     },
     "AutorizarPago": {
       "Type": "Task",
@@ -191,7 +200,16 @@
           "BackoffRate": 2.0
         }
       ],
-      "Next": "CobrarPago"
+      "Next": "CobrarPago",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "AnularAutorizacion"
+        }
+      ]
     },
     "CobrarPago": {
       "Type": "Task",
@@ -286,8 +304,8 @@
           "ErrorEquals": [
             "States.ALL"
           ],
-          "ResultPath": "$.error",
-          "Next": "RequiereRevision"
+          "ResultPath": "$.errorRevision",
+          "Next": "RevisionVenta"
         }
       ],
       "Next": "MarcarConfirmado"
@@ -334,7 +352,16 @@
           "BackoffRate": 2.0
         }
       ],
-      "Next": "Avisar"
+      "Next": "Avisar",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.errorRevision",
+          "Next": "RevisionConfirmacion"
+        }
+      ]
     },
     "Avisar": {
       "Type": "Task",
@@ -413,7 +440,16 @@
           "BackoffRate": 2.0
         }
       ],
-      "Next": "LiberarStock"
+      "Next": "LiberarStock",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.errorRevision",
+          "Next": "RevisionAnulacion"
+        }
+      ]
     },
     "LiberarStock": {
       "Type": "Task",
@@ -456,7 +492,16 @@
           "BackoffRate": 2.0
         }
       ],
-      "Next": "MarcarRechazado"
+      "Next": "MarcarRechazado",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.errorRevision",
+          "Next": "RevisionLiberacion"
+        }
+      ]
     },
     "MarcarRechazado": {
       "Type": "Task",
@@ -503,7 +548,16 @@
           "BackoffRate": 2.0
         }
       ],
-      "Next": "NotificarRechazo"
+      "Next": "NotificarRechazo",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.errorRevision",
+          "Next": "RevisionRechazo"
+        }
+      ]
     },
     "NotificarRechazo": {
       "Type": "Task",
@@ -550,10 +604,105 @@
     "Rechazado": {
       "Type": "Succeed"
     },
+    "RevisionVenta": {
+      "Type": "Pass",
+      "Comment": "Anota que fallo VenderStock sin poder compensarse",
+      "Result": {
+        "paso": "VenderStock"
+      },
+      "ResultPath": "$.revision",
+      "Next": "MarcarRequiereRevision"
+    },
+    "RevisionConfirmacion": {
+      "Type": "Pass",
+      "Comment": "Anota que fallo MarcarConfirmado sin poder compensarse",
+      "Result": {
+        "paso": "MarcarConfirmado"
+      },
+      "ResultPath": "$.revision",
+      "Next": "MarcarRequiereRevision"
+    },
+    "RevisionAnulacion": {
+      "Type": "Pass",
+      "Comment": "Anota que fallo AnularAutorizacion sin poder compensarse",
+      "Result": {
+        "paso": "AnularAutorizacion"
+      },
+      "ResultPath": "$.revision",
+      "Next": "MarcarRequiereRevision"
+    },
+    "RevisionLiberacion": {
+      "Type": "Pass",
+      "Comment": "Anota que fallo LiberarStock sin poder compensarse",
+      "Result": {
+        "paso": "LiberarStock"
+      },
+      "ResultPath": "$.revision",
+      "Next": "MarcarRequiereRevision"
+    },
+    "RevisionRechazo": {
+      "Type": "Pass",
+      "Comment": "Anota que fallo MarcarRechazado sin poder compensarse",
+      "Result": {
+        "paso": "MarcarRechazado"
+      },
+      "ResultPath": "$.revision",
+      "Next": "MarcarRequiereRevision"
+    },
+    "MarcarRequiereRevision": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${tabla_pedidos}",
+        "Key": {
+          "idPedido": {
+            "S.$": "$.idPedido"
+          }
+        },
+        "UpdateExpression": "SET estado = :e, historial = list_append(historial, :h), motivo = :m, pasoRevision = :p",
+        "ExpressionAttributeValues": {
+          ":e": {
+            "S": "REQUIERE_REVISION"
+          },
+          ":h": {
+            "L": [
+              {
+                "M": {
+                  "estado": {
+                    "S": "REQUIERE_REVISION"
+                  },
+                  "t": {
+                    "S.$": "$$.State.EnteredTime"
+                  }
+                }
+              }
+            ]
+          },
+          ":m": {
+            "S.$": "$.errorRevision.Error"
+          },
+          ":p": {
+            "S.$": "$.revision.paso"
+          }
+        }
+      },
+      "ResultPath": null,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Next": "RequiereRevision"
+    },
     "RequiereRevision": {
       "Type": "Fail",
       "Error": "RequiereRevision",
-      "Cause": "El pago se cobro pero no se pudo descontar el stock; revisar manualmente"
+      "Cause": "Un paso no se pudo completar ni compensar. El pedido quedo en REQUIERE_REVISION en la tabla, con su motivo: revisar manualmente"
     }
   }
 }

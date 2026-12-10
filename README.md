@@ -41,7 +41,7 @@ flowchart LR
 ### El recorrido de un pedido
 
 1. La tienda envía `POST /pedidos`. API Gateway valida su API key y aplica su límite de solicitudes.
-2. `recibir-pedido` guarda el pedido como **PENDIENTE** en la tabla `pedidos`, inicia el coordinador y responde **202** al instante.
+2. `recibir-pedido` valida el pedido (la `claveIdempotencia` solo admite letras, números, `_` y `-`, hasta 40), lo guarda como **PENDIENTE** en la tabla `pedidos`, inicia el coordinador y responde **202** al instante. Si la tienda reenvía un pedido que sigue PENDIENTE, vuelve a iniciar el coordinador: es idempotente por nombre, así que un primer intento fallido no deja el pedido trabado.
 3. El coordinador **reserva el stock** con una escritura condicional: si dos clientes compran la última unidad, solo uno la obtiene.
 4. **Autoriza el pago** con la pasarela: el dinero queda retenido, todavía no cobrado.
 5. **Cobra**, pasa las unidades de reservadas a vendidas y marca el pedido **CONFIRMADO**.
@@ -49,6 +49,8 @@ flowchart LR
 7. La tienda consulta `GET /pedidos/{id}` cuando quiera; la respuesta sale de la tabla, no del coordinador.
 
 Si un paso falla, el pedido termina **RECHAZADO** y se compensa: sin stock no se toca el pago; si el pago falla se libera el stock; si el cobro falla se anula la autorización y se libera el stock. Cada paso tiene 3 reintentos con espera creciente antes de compensar.
+
+Si lo que falla es la propia compensación (no se pudo anular la autorización ni liberar el stock), o el cobro ya se hizo y no se pudo descontar el stock, el pedido queda en **REQUIERE_REVISION**. Ese estado se escribe en la tabla con su motivo y el paso que falló, y la ejecución termina como fallida para que se revise a mano. **Ningún pedido queda en un estado intermedio:** todo camino termina en CONFIRMADO, RECHAZADO o REQUIERE_REVISION.
 
 Hay dos errores que **no** rechazan la venta, porque son transitorios:
 
@@ -62,7 +64,9 @@ La tienda es dueña de su inventario físico y lo informa de dos maneras:
 - **Archivo:** sube un CSV a S3. S3 genera un evento en `cola-sync-stock` y `sync-stock` actualiza la tabla.
 - **API:** `PUT /stock/{sku}` deja el mensaje directo en la misma cola, sin pasar por una Lambda.
 
-Cada actualización trae una **versión**; si llega una más vieja que la guardada, se descarta. El stock disponible se calcula como *stock físico − unidades reservadas*, para no perder las reservas en curso.
+Cada actualización trae una **versión**; si llega una más vieja que la guardada, se descarta. El stock disponible se calcula como *stock físico − unidades reservadas*, para no perder las reservas en curso. Si el físico informado es menor que lo ya reservado, el disponible queda en 0 (nunca negativo) y se registra una advertencia.
+
+Cada fila se valida, y una fila inválida se descarta con una advertencia. Si un mensaje no se puede procesar, `sync-stock` informa solo ese mensaje (`ReportBatchItemFailures`): el resto del lote se confirma, y solo el mensaje malo vuelve a la cola y, si sigue fallando, a la DLQ.
 
 ### Seguridad
 

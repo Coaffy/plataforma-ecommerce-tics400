@@ -159,7 +159,7 @@ def pedido(caso="ok"):
         if estado.get("estado") != ultimo:
             ultimo = estado.get("estado")
             print(f"    -> {ultimo}")
-        if ultimo in ("CONFIRMADO", "RECHAZADO"):
+        if ultimo in ESTADOS_FINALES:
             break
         time.sleep(0.5)
     print("\n  Historial guardado en la tabla pedidos:")

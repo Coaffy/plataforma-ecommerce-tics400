@@ -65,6 +65,7 @@
   .t-STOCK_RESERVADO, .t-PAGO_AUTORIZADO { background: #e7e3f6; color: var(--purple); }
   .t-CONFIRMADO { background: #e0f2e8; color: #1f7a49; }
   .t-RECHAZADO { background: #f6e0dd; color: var(--red); }
+  .t-REQUIERE_REVISION { background: #f3e3c4; color: #7a4a12; }
   .vacio { color: var(--muted); padding: 18px 8px; text-align: center; }
   .tabla-pedidos { max-height: 300px; overflow: auto; }
 
@@ -261,7 +262,9 @@ const NOMBRES = {
   MarcarPagoAutorizado: "PAGO_AUTORIZADO", CobrarPago: "Cobrar", VenderStock: "Vender stock",
   MarcarConfirmado: "CONFIRMADO", Avisar: "Avisar (correo + tienda)", Confirmado: "Fin",
   AnularAutorizacion: "Anular autorización", LiberarStock: "Liberar stock", MarcarRechazado: "RECHAZADO",
-  NotificarRechazo: "Avisar rechazo", Rechazado: "Fin", RequiereRevision: "Revisión manual"
+  NotificarRechazo: "Avisar rechazo", Rechazado: "Fin", RequiereRevision: "Revisión manual",
+  RevisionVenta: "No se pudo vender", RevisionConfirmacion: "No se pudo confirmar", RevisionAnulacion: "No se pudo anular",
+  RevisionLiberacion: "No se pudo liberar", RevisionRechazo: "No se pudo rechazar", MarcarRequiereRevision: "REQUIERE_REVISION"
 };
 const COLOR_ESTADO = { PENDIENTE: "#e39b2e", STOCK_RESERVADO: "#6a57b5", PAGO_AUTORIZADO: "#8b7bd0", CONFIRMADO: "#2e9e62", RECHAZADO: "#b23a2e", REQUIERE_REVISION: "#7a4a12" };
 const LINEA = ["PENDIENTE", "STOCK_RESERVADO", "PAGO_AUTORIZADO", "CONFIRMADO"];
@@ -352,7 +355,7 @@ async function pintarRecorrido(pedidos) {
   try { pasos = (await (await fetch("/api/recorrido/" + encodeURIComponent(p.idPedido))).json()).pasos || []; } catch (e) {}
   const hechos = (p.historial || []).map((h) => h.estado);
   const linea = LINEA.map((e) => {
-    if (p.estado === "RECHAZADO" && !hechos.includes(e)) return `<div class="${e === "CONFIRMADO" ? "malo" : ""}">${e === "CONFIRMADO" ? "RECHAZADO" : e}</div>`;
+    if ((p.estado === "RECHAZADO" || p.estado === "REQUIERE_REVISION") && !hechos.includes(e)) return `<div class="${e === "CONFIRMADO" ? "malo" : ""}">${e === "CONFIRMADO" ? p.estado : e}</div>`;
     const h = (p.historial || []).find((x) => x.estado === e);
     return `<div class="${h ? "hecho" : ""}">${e}${h ? "<br>" + hora(h.t) : ""}</div>`;
   }).join("");

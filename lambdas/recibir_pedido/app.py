@@ -9,6 +9,7 @@ crear pedidos a nombre de otra. Si el body trae una tienda distinta, 403.
 import hashlib
 import json
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -21,6 +22,10 @@ sfn = boto3.client("stepfunctions")
 
 TABLA_PEDIDOS = os.environ["TABLA_PEDIDOS"]
 STATE_MACHINE_ARN = os.environ["STATE_MACHINE_ARN"]
+# El idPedido es el nombre de la ejecucion de Step Functions, que no admite ':', '/' ni espacios.
+PATRON_CLAVE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+PATRON_TIENDA = re.compile(r"^[a-z0-9-]{1,30}$")
+
 # id de API key -> tienda (AWS). sha256(clave) -> tienda (solo Ministack, plan B: no entrega apiKeyId).
 TIENDAS_POR_KEY_ID = json.loads(os.environ.get("TIENDAS_POR_KEY_ID") or "{}")
 TIENDAS_POR_CLAVE_SHA256 = json.loads(os.environ.get("TIENDAS_POR_CLAVE_SHA256") or "{}")
@@ -50,21 +55,53 @@ def _tienda_de_la_key(event):
 
 def _validar(pedido):
     errores = []
-    if not pedido.get("cliente", {}).get("email"):
+    cliente = pedido.get("cliente")
+    if not isinstance(cliente, dict) or not cliente.get("email"):
         errores.append("falta 'cliente.email'")
     if not pedido.get("tokenPago"):
         errores.append("falta 'tokenPago'")
     items = pedido.get("items") or []
-    if not items:
+    if not isinstance(items, list) or not items:
         errores.append("el pedido no tiene items")
-    for i, item in enumerate(items):
-        if not item.get("sku"):
+    if not PATRON_TIENDA.match(str(pedido.get("tienda", ""))):
+        errores.append("'tienda' invalida")
+    clave = pedido.get("claveIdempotencia")
+    if clave is not None and not PATRON_CLAVE.match(str(clave)):
+        errores.append("'claveIdempotencia' debe tener 1 a 40 caracteres: letras, numeros, '_' o '-'")
+    for i, item in enumerate(items if isinstance(items, list) else []):
+        if not isinstance(item, dict) or not item.get("sku"):
             errores.append(f"items[{i}] sin sku")
-        if int(item.get("cantidad", 0)) <= 0:
+            continue
+        try:
+            if int(item.get("cantidad", 0)) <= 0:
+                errores.append(f"items[{i}] con cantidad invalida")
+        except (TypeError, ValueError):
             errores.append(f"items[{i}] con cantidad invalida")
-        if float(item.get("precio", -1)) < 0:
+        try:
+            if float(item.get("precio", -1)) < 0:
+                errores.append(f"items[{i}] con precio invalido")
+        except (TypeError, ValueError):
             errores.append(f"items[{i}] con precio invalido")
     return errores
+
+
+def _iniciar_coordinador(id_pedido, tienda, token, monto, items):
+    """Inicia la ejecucion. Es idempotente por nombre: reintentarla no duplica el pedido."""
+    # El email del cliente no viaja al coordinador (quedaria en el historial de Step Functions):
+    # notificacion lo lee de la tabla. El token de pago si viaja: es de un solo uso, lo emite la
+    # pasarela y nunca se guarda en la tabla (ver README, "Datos sensibles").
+    entrada = {
+        "idPedido": id_pedido,
+        "tienda": tienda,
+        "tokenPago": token,
+        "monto": str(monto),
+        "items": [{"sku": it["sku"], "cantidad": int(it["cantidad"])} for it in items],
+    }
+    try:
+        sfn.start_execution(stateMachineArn=STATE_MACHINE_ARN, name=id_pedido, input=json.dumps(entrada))
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ExecutionAlreadyExists":
+            raise
 
 
 def handler(event, context):
@@ -72,6 +109,8 @@ def handler(event, context):
         pedido = json.loads(event.get("body") or "{}")
     except json.JSONDecodeError:
         return _respuesta(400, {"error": "el cuerpo no es JSON valido"})
+    if not isinstance(pedido, dict):
+        return _respuesta(400, {"error": "el cuerpo debe ser un objeto JSON"})
 
     tienda = _tienda_de_la_key(event)
     if not tienda:
@@ -109,25 +148,14 @@ def handler(event, context):
             ConditionExpression="attribute_not_exists(idPedido)",
         )
     except ClientError as e:
-        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
-            existente = tabla.get_item(Key={"idPedido": id_pedido}).get("Item", {})
-            return _respuesta(202, {"idPedido": id_pedido, "estado": existente.get("estado"), "duplicado": True})
-        raise
-
-    # El email del cliente no viaja al coordinador (quedaria en el historial de Step Functions):
-    # notificacion lo lee de la tabla. El token de pago si viaja: es de un solo uso, lo emite la
-    # pasarela y nunca se guarda en la tabla (ver README, "Datos sensibles").
-    entrada = {
-        "idPedido": id_pedido,
-        "tienda": pedido["tienda"],
-        "tokenPago": pedido["tokenPago"],
-        "monto": str(monto),
-        "items": [{"sku": it["sku"], "cantidad": it["cantidad"]} for it in items],
-    }
-    try:
-        sfn.start_execution(stateMachineArn=STATE_MACHINE_ARN, name=id_pedido, input=json.dumps(entrada))
-    except ClientError as e:
-        if e.response["Error"]["Code"] != "ExecutionAlreadyExists":
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
+        # Reenvio del mismo pedido. Si sigue PENDIENTE, puede que el primer start_execution
+        # haya fallado: se vuelve a intentar (no duplica nada, el nombre de la ejecucion es el idPedido).
+        existente = tabla.get_item(Key={"idPedido": id_pedido}).get("Item", {})
+        if existente.get("estado") == "PENDIENTE":
+            _iniciar_coordinador(id_pedido, tienda, pedido["tokenPago"], existente["monto"], existente["items"])
+        return _respuesta(202, {"idPedido": id_pedido, "estado": existente.get("estado"), "duplicado": True})
 
+    _iniciar_coordinador(id_pedido, tienda, pedido["tokenPago"], monto, items)
     return _respuesta(202, {"idPedido": id_pedido, "estado": "PENDIENTE"})
