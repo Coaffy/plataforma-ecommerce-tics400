@@ -115,6 +115,7 @@ Desde la carpeta `demo`:
 | `python demo.py pedido caida` | La pasarela no responde: 3 reintentos y compensación |
 | `python demo.py pedido duplicado` | El mismo pedido dos veces: no se duplica |
 | `python demo.py stock GORRO-007 10 2` | `PUT /stock/{sku}` con stock físico 10, versión 2 |
+| `python demo.py carga 30` | 30 pedidos concurrentes: cuántos terminan CONFIRMADO o RECHAZADO y con qué motivo |
 | `python demo.py correos` | Correos que guardó SES |
 | `python demo.py analitica` | Consulta analítica final |
 | `python demo.py todo` | Todo lo anterior en orden, con una pausa (Enter) entre pasos |
@@ -150,6 +151,25 @@ terraform apply -var perfil=cyber
 ```
 
 Sube el límite de la API por tienda de 50 a 500 solicitudes por segundo. El techo de la Lambda `pago` no cambia, porque la pasarela no escala con nosotros. Para volver al perfil normal: `terraform apply`.
+
+## Carga concurrente: cómo responde el sistema en un peak
+
+La Lambda `pago` tiene un techo de 5 ejecuciones simultáneas, el límite de la pasarela. En un peak, los pedidos que no alcanzan cupo reciben `Lambda.TooManyRequestsException`. El coordinador no los rechaza: los reintenta hasta 10 veces, con espera exponencial (2 s, 4 s, 8 s… hasta 30 s) y *jitter* aleatorio, para que no vuelvan todos al mismo tiempo. El pedido **espera su turno**.
+
+Para que se note en la demo, se le agrega latencia a la pasarela simulada:
+
+```
+cd terraform
+terraform apply -var latencia_pasarela_ms=1500
+cd ..\demo
+python demo.py carga 30
+```
+
+`carga` repone el producto `CALCETIN-100` por `PUT /stock` con 30 unidades y lanza 30 pedidos a la vez, de 1 unidad cada uno. Muestra cómo avanzan y, al final, cuántos terminaron CONFIRMADO o RECHAZADO, con qué motivo, el tiempo de proceso y cuántos reintentos por throttling hubo. Con 1.500 ms de latencia, los 30 se confirman en unos 2 minutos, en tandas de 5. Con la regla anterior (3 intentos en ~7 s), la mayoría terminaba RECHAZADO.
+
+En el panel, el botón **Carga: 30 pedidos a la vez** hace lo mismo y deja ver cómo avanzan los pedidos en la tabla.
+
+Para volver a la latencia normal: `terraform apply` (sin la variable).
 
 ## Desplegar en AWS real (opcional)
 

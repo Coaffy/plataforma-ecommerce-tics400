@@ -23,7 +23,10 @@ locals {
     pago = {
       timeout = 15
       techo   = local.cap.techo_pago
-      env     = tomap({ PARAM_CLAVE_PASARELA = aws_ssm_parameter.clave_pasarela.name })
+      env = tomap({
+        PARAM_CLAVE_PASARELA = aws_ssm_parameter.clave_pasarela.name
+        LATENCIA_PASARELA_MS = tostring(var.latencia_pasarela_ms)
+      })
     }
     notificacion = {
       timeout = 15
@@ -124,15 +127,26 @@ resource "aws_lambda_permission" "api_consultar" {
 
 # ---------- Coordinador (director de orquesta) ----------
 
-resource "aws_sfn_state_machine" "coordinador" {
-  name     = "coordinador-pedido"
-  type     = "STANDARD"
-  role_arn = aws_iam_role.coordinador.arn
-
-  definition = templatefile("${path.module}/../statemachine/coordinador.asl.json.tpl", {
+locals {
+  definicion_coordinador = templatefile("${path.module}/../statemachine/coordinador.asl.json.tpl", {
     fn_stock        = aws_lambda_function.fn["stock"].arn
     fn_pago         = aws_lambda_function.fn["pago"].arn
     fn_notificacion = aws_lambda_function.fn["notificacion"].arn
     tabla_pedidos   = aws_dynamodb_table.pedidos.name
   })
+
+  # AWS informa el throttling de Lambda (techo de concurrencia) como Lambda.TooManyRequestsException.
+  # Ministack lo informa como Lambda.Unknown, con TooManyRequestsException en la causa. Solo en
+  # Ministack se agrega Lambda.Unknown al mismo Retry, para que el pedido espere su turno igual que en AWS.
+  error_throttling = "\"Lambda.TooManyRequestsException\""
+  definicion_final = (var.use_ministack
+    ? replace(local.definicion_coordinador, local.error_throttling, "${local.error_throttling}, \"Lambda.Unknown\"")
+  : local.definicion_coordinador)
+}
+
+resource "aws_sfn_state_machine" "coordinador" {
+  name       = "coordinador-pedido"
+  type       = "STANDARD"
+  role_arn   = aws_iam_role.coordinador.arn
+  definition = local.definicion_final
 }

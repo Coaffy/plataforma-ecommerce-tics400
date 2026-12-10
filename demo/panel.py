@@ -170,6 +170,13 @@ def accion_pedido(caso):
     return {"ok": codigo == 202, "detalle": detalle, "idPedido": resp.get("idPedido"), "respuesta": resp}
 
 
+def accion_carga(n):
+    """Lanza N pedidos concurrentes en segundo plano; el panel muestra como avanzan."""
+    import threading
+    threading.Thread(target=demo.lanzar_carga, args=(int(n), 4), daemon=True).start()
+    return {"ok": True, "detalle": f"Carga: se repone {demo.SKU_CARGA} y se lanzan {n} pedidos concurrentes"}
+
+
 def accion_stock(sku, fisico, version):
     codigo, resp = demo.api("PUT", f"/stock/{sku}",
                             {"tienda": demo.TIENDA, "sku": sku, "fisico": int(fisico), "version": int(version)})
@@ -214,6 +221,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(accion_inventario())
             elif self.path == "/api/pedido":
                 self._json(accion_pedido(datos.get("caso", "ok")))
+            elif self.path == "/api/carga":
+                self._json(accion_carga(datos.get("n", 30)))
             elif self.path == "/api/analitica":
                 self._json(accion_analitica())
             elif self.path == "/api/stock":

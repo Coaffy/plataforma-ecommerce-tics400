@@ -7,6 +7,7 @@ En la demo la pasarela es simulada. El comportamiento depende del token:
 Esta funcion no toca ninguna base de datos y nunca registra el token.
 """
 import os
+import time
 import uuid
 
 import boto3
@@ -21,6 +22,9 @@ class PasarelaNoDisponible(Exception):
 
 
 MONTO_MAXIMO = float(os.environ.get("MONTO_MAXIMO", "2000000"))
+# Latencia simulada de la pasarela (ms). Con el techo de concurrencia de pago,
+# sirve para mostrar en la demo como se encolan los pedidos en un peak.
+LATENCIA_MS = int(os.environ.get("LATENCIA_PASARELA_MS", "0"))
 _clave = None
 
 
@@ -35,6 +39,8 @@ def _clave_pasarela():
 
 def _pasarela(token, monto):
     _clave_pasarela()  # en produccion se envia en la llamada HTTPS a la pasarela
+    if LATENCIA_MS:
+        time.sleep(LATENCIA_MS / 1000)
     if token == "tok_caida":
         raise PasarelaNoDisponible("La pasarela no responde")
     if token == "tok_rechazada" or monto > MONTO_MAXIMO:
@@ -49,6 +55,8 @@ def handler(event, context):
         print(f"Autorizado pedido {event['idPedido']} por {event['monto']}")
         return {"idAutorizacion": id_aut, "estado": "AUTORIZADO"}
     if accion == "cobrar":
+        if LATENCIA_MS:
+            time.sleep(LATENCIA_MS / 1000)
         print(f"Cobrada autorizacion {event['idAutorizacion']}")
         return {"idAutorizacion": event["idAutorizacion"], "estado": "COBRADO"}
     if accion == "anular":

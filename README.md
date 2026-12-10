@@ -50,6 +50,11 @@ flowchart LR
 
 Si un paso falla, el pedido termina **RECHAZADO** y se compensa: sin stock no se toca el pago; si el pago falla se libera el stock; si el cobro falla se anula la autorización y se libera el stock. Cada paso tiene 3 reintentos con espera creciente antes de compensar.
 
+Hay dos errores que **no** rechazan la venta, porque son transitorios:
+
+- **`StockOcupado`:** dos pedidos tocan el mismo producto al mismo tiempo (`TransactionConflict`) o DynamoDB limita las escrituras. `stock` lo distingue de la falta real de stock (`ConditionalCheckFailed`), y el coordinador reintenta hasta 6 veces con *backoff* y *jitter*.
+- **Throttling de Lambda (`Lambda.TooManyRequestsException`):** en un peak, el techo de concurrencia de `pago` deja esperando a los pedidos que no alcanzan cupo. Cada tarea Lambda lo reintenta hasta 10 veces, con espera de 2 s a 30 s y *jitter* completo. El pedido espera su turno en vez de rechazarse.
+
 ### Sincronización de stock con la tienda
 
 La tienda es dueña de su inventario físico y lo informa de dos maneras:
@@ -127,4 +132,5 @@ En AWS real, un pedido cuesta unos **US$ 0,00044**. Un mes normal de 100.000 ped
 - **Pasarela de pago:** es simulada. El token `tok_aprobada` aprueba, `tok_rechazada` rechaza y `tok_caida` simula que no responde.
 - **Correos y webhook:** Ministack guarda los correos en vez de enviarlos, y el webhook a la tienda solo se registra en el log mientras `webhook_url` esté vacío.
 - **Athena:** Ministack lo emula con DuckDB, por eso `docker-compose.yml` usa la imagen `-full` con versión fija. DuckDB no tiene algunas funciones de Athena/Trino (por ejemplo `from_iso8601_timestamp`). Por eso `exportar-eventos` calcula el tiempo de proceso en milisegundos al exportar, y las consultas usan solo SQL que funciona en ambos motores.
+- **Throttling de Lambda:** Ministack sí aplica la concurrencia reservada, pero Step Functions informa el rechazo como `Lambda.Unknown` (con `TooManyRequestsException` en la causa), en vez de `Lambda.TooManyRequestsException`. Por eso, solo cuando `use_ministack = true`, Terraform agrega `Lambda.Unknown` al mismo `Retry` de throttling (en `lambda.tf`). La definición que se despliega en AWS no lo incluye. Ministack acepta `MaxDelaySeconds` y `JitterStrategy`.
 - **Concurrencia aprovisionada:** para el perfil `cyber` está escrita y comentada en `terraform/lambda.tf`, porque Ministack no la emula.

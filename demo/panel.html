@@ -166,6 +166,7 @@
         <button class="accion" data-caso="rechazado"><b>Tarjeta rechazada</b><span>Se libera el stock reservado</span></button>
         <button class="accion" data-caso="caida"><b>Pasarela caída</b><span>3 reintentos y luego compensa</span></button>
         <button class="accion" data-caso="duplicado"><b>Pedido duplicado</b><span>La tienda lo reenvía: no se duplica</span></button>
+        <button class="accion" id="btnCarga"><b>Carga: 30 pedidos a la vez</b><span>Techo de pago 5: los demás esperan su turno</span></button>
       </div>
 
       <div class="grupo">
@@ -261,7 +262,7 @@ const NOMBRES = {
   AnularAutorizacion: "Anular autorización", LiberarStock: "Liberar stock", MarcarRechazado: "RECHAZADO",
   NotificarRechazo: "Avisar rechazo", Rechazado: "Fin", RequiereRevision: "Revisión manual"
 };
-const COLOR_ESTADO = { PENDIENTE: "#e39b2e", STOCK_RESERVADO: "#6a57b5", PAGO_AUTORIZADO: "#8b7bd0", CONFIRMADO: "#2e9e62", RECHAZADO: "#b23a2e" };
+const COLOR_ESTADO = { PENDIENTE: "#e39b2e", STOCK_RESERVADO: "#6a57b5", PAGO_AUTORIZADO: "#8b7bd0", CONFIRMADO: "#2e9e62", RECHAZADO: "#b23a2e", REQUIERE_REVISION: "#7a4a12" };
 const LINEA = ["PENDIENTE", "STOCK_RESERVADO", "PAGO_AUTORIZADO", "CONFIRMADO"];
 
 let seleccionado = null;
@@ -303,6 +304,12 @@ document.querySelectorAll("[data-caso]").forEach((btn) =>
 document.querySelector("[data-accion=inventario]").addEventListener("click", async () => {
   bloquear(true);
   try { const r = await post("/api/inventario"); log(r.detalle, r.ok); } catch (e) { log(String(e), false); }
+  bloquear(false);
+});
+
+$("btnCarga").addEventListener("click", async () => {
+  bloquear(true);
+  try { const r = await post("/api/carga", { n: 30 }); log(r.detalle, r.ok); } catch (e) { log(String(e), false); }
   bloquear(false);
 });
 

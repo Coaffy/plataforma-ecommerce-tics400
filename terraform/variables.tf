@@ -55,3 +55,14 @@ variable "bucket_lake" {
   type        = string
   default     = "lake-pedidos"
 }
+
+variable "latencia_pasarela_ms" {
+  description = "Latencia simulada de la pasarela de pago, en ms (0 = sin latencia). Sirve para mostrar un peak con python demo.py carga."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.latencia_pasarela_ms >= 0 && var.latencia_pasarela_ms <= 10000
+    error_message = "latencia_pasarela_ms debe estar entre 0 y 10000."
+  }
+}

@@ -9,6 +9,7 @@ Uso (desde la carpeta demo):
     python demo.py pedido caida          La pasarela no responde: 3 reintentos y compensacion
     python demo.py pedido duplicado      La tienda reenvia el mismo pedido: no se duplica
     python demo.py stock GORRO-007 10 2  PUT /stock/{sku}: la tienda informa stock fisico 10, version 2
+    python demo.py carga 30              30 pedidos concurrentes: cuantos se confirman y por que se rechazan
     python demo.py correos               Correos que envio SES (solo Ministack)
     python demo.py analitica             Consulta analitica en Athena sobre el data lake
     python demo.py todo                  Corre toda la demo en orden, con pausas
@@ -21,6 +22,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import boto3
 
 import analitica as analitica_athena
@@ -162,6 +166,102 @@ def stock(sku, fisico, version):
     mostrar_stock()
 
 
+ESTADOS_FINALES = ("CONFIRMADO", "RECHAZADO", "REQUIERE_REVISION")
+SKU_CARGA = "CALCETIN-100"
+
+
+def _ms_proceso(p):
+    marcas = {h["estado"]: h["t"] for h in p.get("historial", [])}
+    fin = marcas.get(p.get("estado"))
+    if not fin or "creado" not in p:
+        return None
+    a = datetime.fromisoformat(p["creado"].replace("Z", "+00:00"))
+    b = datetime.fromisoformat(fin.replace("Z", "+00:00"))
+    return int((b - a).total_seconds() * 1000)
+
+
+def _reintentos_throttling(ids):
+    """Cuenta los Lambda.TooManyRequestsException en el historial de Step Functions."""
+    sfn = cliente("stepfunctions")
+    try:
+        cuenta = cliente("sts").get_caller_identity()["Account"]
+        total = 0
+        for i in ids:
+            arn = f"arn:aws:states:{sfn.meta.region_name}:{cuenta}:execution:coordinador-pedido:{i}"
+            for pag in sfn.get_paginator("get_execution_history").paginate(executionArn=arn):
+                for ev in pag["events"]:
+                    det = ev.get("taskFailedEventDetails") or {}
+                    # AWS: error Lambda.TooManyRequestsException. Ministack: Lambda.Unknown con la causa.
+                    if "TooManyRequestsException" in det.get("error", "") + det.get("cause", ""):
+                        total += 1
+        return total
+    except Exception as e:
+        print(f"  (no se pudo leer el historial de Step Functions: {e})")
+        return None
+
+
+def lanzar_carga(n, esperar_stock=5):
+    """Repone el stock de SKU_CARGA por API y lanza N pedidos concurrentes. Devuelve las respuestas."""
+    api("PUT", f"/stock/{SKU_CARGA}",
+                    {"tienda": TIENDA, "sku": SKU_CARGA, "fisico": n, "version": int(time.time() * 1000)})
+    time.sleep(esperar_stock)
+    lote = f"carga{int(time.time())}"
+
+    def lanzar(i):
+        cuerpo = {"tienda": TIENDA, "claveIdempotencia": f"{lote}-{i:03d}", "cliente": {"email": "cliente@ejemplo.cl"},
+                  "tokenPago": "tok_aprobada", "items": [{"sku": SKU_CARGA, "cantidad": 1, "precio": 4990}]}
+        return api("POST", "/pedidos", cuerpo)
+
+    t0 = time.time()
+    with ThreadPoolExecutor(max_workers=min(n, 50)) as ex:
+        respuestas = list(ex.map(lanzar, range(n)))
+    return respuestas, time.time() - t0
+
+
+def carga(n=30):
+    """Lanza N pedidos concurrentes y muestra como responde el sistema ante un peak."""
+    n = int(n)
+    titulo(f"Carga: {n} pedidos concurrentes de {SKU_CARGA}")
+    print(f"  Se repone {SKU_CARGA} a {n} unidades por PUT /stock; cada pedido compra 1.")
+    respuestas, segundos = lanzar_carga(n)
+    t0 = time.time()
+    aceptados = [r["idPedido"] for c, r in respuestas if c == 202]
+    codigos = Counter(c for c, _ in respuestas)
+    print(f"  {n} POST en {segundos:.1f} s -> {dict(codigos)}")
+
+    print("  Los pedidos que no alcanzan cupo en pago esperan su turno (reintento con backoff y jitter):")
+    finales, pendientes, anterior = {}, list(aceptados), None
+    limite = time.time() + 420
+    while pendientes and time.time() < limite:
+        time.sleep(2)
+        for i in list(pendientes):
+            _, p = api("GET", f"/pedidos/{i}")
+            if p.get("estado") in ESTADOS_FINALES:
+                finales[i] = p
+                pendientes.remove(i)
+        conteo = Counter(p["estado"] for p in finales.values())
+        linea = "  ".join(f"{e} {conteo.get(e, 0)}" for e in ESTADOS_FINALES) + f"  en proceso {len(pendientes)}"
+        if linea != anterior:
+            print(f"  t={int(time.time() - t0):>3} s  {linea}")
+            anterior = linea
+
+    conteo = Counter(p["estado"] for p in finales.values())
+    motivos = Counter(p.get("motivo", "?") for p in finales.values() if p["estado"] != "CONFIRMADO")
+    tiempos = sorted(t for t in (_ms_proceso(p) for p in finales.values()) if t is not None)
+    print(f"\n  Resultado de {n} pedidos:")
+    for e in ESTADOS_FINALES:
+        print(f"    {e:<18}{conteo.get(e, 0):>4}")
+    if pendientes:
+        print(f"    {'sin terminar':<18}{len(pendientes):>4}")
+    for m, k in motivos.most_common():
+        print(f"      motivo {m}: {k}")
+    if tiempos:
+        print(f"  Tiempo de proceso: mediana {tiempos[len(tiempos) // 2]} ms, maximo {tiempos[-1]} ms")
+    reint = _reintentos_throttling(aceptados)
+    if reint is not None:
+        print(f"  Reintentos por Lambda.TooManyRequestsException (techo de pago): {reint}")
+
+
 def correos():
     titulo("Correos enviados por SES (Ministack no los envia de verdad: los guarda)")
     with urllib.request.urlopen(f"{ENDPOINT}/_ministack/ses/messages", timeout=5) as r:
@@ -225,7 +325,7 @@ def todo():
 
 if __name__ == "__main__":
     comandos = {"salud": salud, "inventario": inventario, "pedido": pedido, "stock": stock,
-                "correos": correos, "analitica": analitica, "todo": todo}
+                "correos": correos, "analitica": analitica, "carga": carga, "todo": todo}
     if len(sys.argv) < 2 or sys.argv[1] not in comandos:
         print(__doc__)
         sys.exit(0)
