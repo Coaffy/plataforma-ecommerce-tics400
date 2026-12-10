@@ -119,11 +119,12 @@ En AWS real, un pedido cuesta unos **US$ 0,00044**. Un mes normal de 100.000 ped
 | 2. Ejecución en entorno de nube | Ministack emula los servicios de AWS en local. El mismo código despliega en AWS real con `-var use_ministack=false` ([guía](GUIA_INICIO.md#desplegar-en-aws-real-opcional)) |
 | 3. Transacción completa: archivo al storage, evento en la cola, cómputo y base de datos | Botón **Subir inventario a S3** del panel, o `python demo.py inventario` |
 | 3. Flujo de un pedido de punta a punta | Botones de pedido del panel, o `python demo.py pedido ok` |
-| 4. Consulta analítica final | Sección **Consulta analítica** del panel, o `python demo.py analitica` |
+| 4. Consulta analítica final | Capa analítica como infraestructura (`terraform/analitica.tf`): DynamoDB Stream → `exportar-eventos` → S3 lake → Glue → Athena. Botón **Consultar en Athena** del panel, o `python demo.py analitica` |
 
 ## Diferencias entre la demo local y AWS real
 
 - **`GET /pedidos/{id}`:** en AWS puede resolverse con una integración directa de API Gateway con DynamoDB. Ministack no emula esa integración, así que en la demo lo atiende una Lambda mínima (`consultar-pedido`).
 - **Pasarela de pago:** es simulada. El token `tok_aprobada` aprueba, `tok_rechazada` rechaza y `tok_caida` simula que no responde.
 - **Correos y webhook:** Ministack guarda los correos en vez de enviarlos, y el webhook a la tienda solo se registra en el log mientras `webhook_url` esté vacío.
+- **Athena:** Ministack lo emula con DuckDB, por eso `docker-compose.yml` usa la imagen `-full` con versión fija. DuckDB no tiene algunas funciones de Athena/Trino (por ejemplo `from_iso8601_timestamp`). Por eso `exportar-eventos` calcula el tiempo de proceso en milisegundos al exportar, y las consultas usan solo SQL que funciona en ambos motores.
 - **Concurrencia aprovisionada:** para el perfil `cyber` está escrita y comentada en `terraform/lambda.tf`, porque Ministack no la emula.

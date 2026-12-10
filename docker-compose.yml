@@ -1,7 +1,7 @@
 # Ministack: emulador local de AWS en http://localhost:4566
 services:
   ministack:
-    image: ministackorg/ministack:latest
+    image: ministackorg/ministack:1.6.1-full
     container_name: ministack
     ports:
       - "4566:4566"

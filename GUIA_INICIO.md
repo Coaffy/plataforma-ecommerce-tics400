@@ -46,7 +46,7 @@ docker ps
 
 Tiene que aparecer un contenedor llamado `ministack`. Desde ahora, Ministack responde como AWS en `http://localhost:4566`. Corre dentro de Docker en segundo plano, así que no ocupa ninguna ventana.
 
-La primera vez tarda un poco más, porque descarga la imagen de Ministack.
+La primera vez tarda un poco más, porque descarga la imagen de Ministack (variante `full`, unos 140 MB, que trae DuckDB para emular Athena).
 
 ## Paso 3: desplegar la infraestructura con Terraform
 

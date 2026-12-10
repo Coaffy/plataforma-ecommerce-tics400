@@ -13,13 +13,12 @@ import sys
 import time
 import urllib.request
 import webbrowser
-from collections import Counter, defaultdict
-from datetime import datetime
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from boto3.dynamodb.types import TypeDeserializer
 
+import analitica  # consulta en Athena sobre el data lake
 import demo  # reutiliza la configuracion y los casos de demo.py
 
 PUERTO = int(os.environ.get("PANEL_PORT", "8080"))
@@ -84,31 +83,19 @@ def _correos():
         return []
 
 
-def _analitica(pedidos):
-    total = len(pedidos)
-    confirmados = [p for p in pedidos if p.get("estado") == "CONFIRMADO"]
-    ingresos = sum(float(p.get("monto", 0)) for p in confirmados)
-    unidades = defaultdict(int)
-    for p in confirmados:
-        for it in p.get("items", []):
-            unidades[it["sku"]] += int(it["cantidad"])
-    tiempos = []
-    for p in confirmados:
-        h = {x["estado"]: x["t"] for x in p.get("historial", [])}
-        if "PENDIENTE" in h and "CONFIRMADO" in h:
-            ini = datetime.fromisoformat(h["PENDIENTE"].replace("Z", "+00:00"))
-            fin = datetime.fromisoformat(h["CONFIRMADO"].replace("Z", "+00:00"))
-            tiempos.append((fin - ini).total_seconds() * 1000)
-    return {
-        "total": total,
-        "porEstado": dict(Counter(p.get("estado") for p in pedidos)),
-        "confirmados": len(confirmados),
-        "ingresos": ingresos,
-        "ticket": ingresos / len(confirmados) if confirmados else 0,
-        "tiempoMs": int(sum(tiempos) / len(tiempos)) if tiempos else None,
-        "unidades": dict(sorted(unidades.items(), key=lambda x: -x[1])),
-        "motivos": dict(Counter(p.get("motivo", "?") for p in pedidos if p.get("estado") == "RECHAZADO")),
-    }
+_ultima_analitica = {"total": 0, "pendiente": True}
+
+
+def accion_analitica():
+    """Corre la consulta en Athena (no en la tabla pedidos) y la deja en cache."""
+    global _ultima_analitica
+    try:
+        _ultima_analitica = analitica.consultar(demo.AWS)
+    except Exception as e:
+        return {"ok": False, "detalle": f"Athena: {e}"}
+    c = _ultima_analitica["consulta"]
+    return {"ok": True, "detalle": f"Athena: {_ultima_analitica['total']} pedidos en el lake, "
+                                   f"{c['ms']} ms, {c['bytesEscaneados']} bytes escaneados, como {c['identidad']}"}
 
 
 def estado_general():
@@ -123,7 +110,7 @@ def estado_general():
         "stock": stock,
         "cola": _cola(),
         "correos": _correos(),
-        "analitica": _analitica(pedidos),
+        "analitica": _ultima_analitica,
     }
 
 
@@ -227,6 +214,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(accion_inventario())
             elif self.path == "/api/pedido":
                 self._json(accion_pedido(datos.get("caso", "ok")))
+            elif self.path == "/api/analitica":
+                self._json(accion_analitica())
             elif self.path == "/api/stock":
                 self._json(accion_stock(datos["sku"], datos["fisico"], datos["version"]))
             else:

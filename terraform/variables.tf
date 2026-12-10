@@ -49,3 +49,9 @@ variable "webhook_url" {
   type        = string
   default     = ""
 }
+
+variable "bucket_lake" {
+  description = "Bucket del data lake analitico. Los resultados de Athena van en <bucket_lake>-resultados. En AWS real debe ser unico en el mundo."
+  type        = string
+  default     = "lake-pedidos"
+}

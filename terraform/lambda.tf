@@ -39,6 +39,14 @@ locals {
       techo   = local.cap.techo_sync_stock
       env     = tomap({ TABLA_STOCK = aws_dynamodb_table.stock.name })
     }
+    exportar_eventos = {
+      timeout = 30
+      techo   = null
+      env = tomap({
+        BUCKET_LAKE  = aws_s3_bucket.lake.bucket
+        PREFIJO_LAKE = local.prefijo_lake
+      })
+    }
   }
 }
 

@@ -10,7 +10,7 @@ Uso (desde la carpeta demo):
     python demo.py pedido duplicado      La tienda reenvia el mismo pedido: no se duplica
     python demo.py stock GORRO-007 10 2  PUT /stock/{sku}: la tienda informa stock fisico 10, version 2
     python demo.py correos               Correos que envio SES (solo Ministack)
-    python demo.py analitica             Consulta analitica final sobre los datos de la demo
+    python demo.py analitica             Consulta analitica en Athena sobre el data lake
     python demo.py todo                  Corre toda la demo en orden, con pausas
 
 Requiere: pip install boto3
@@ -21,12 +21,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections import Counter, defaultdict
-from datetime import datetime
-from decimal import Decimal
-
 import boto3
-from boto3.dynamodb.types import TypeDeserializer
+
+import analitica as analitica_athena
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -175,49 +172,37 @@ def correos():
 
 
 def analitica():
-    titulo("Consulta analitica sobre los datos de la demo")
-    paginas = cliente("dynamodb").get_paginator("scan").paginate(TableName="pedidos")
-    tipos = TypeDeserializer()
-    pedidos = [{k: tipos.deserialize(v) for k, v in it.items()} for p in paginas for it in p.get("Items", [])]
-    if not pedidos:
-        print("  Aun no hay pedidos.")
+    titulo("Consulta analitica en Athena (data lake, no la tabla pedidos)")
+    print("  pedidos -> DynamoDB Stream -> exportar-eventos -> S3 lake -> Glue -> Athena")
+    try:
+        a = analitica_athena.consultar(AWS)
+    except Exception as e:
+        print(f"  No se pudo consultar Athena: {e}")
         return
-
-    por_estado = Counter(p["estado"] for p in pedidos)
-    confirmados = [p for p in pedidos if p["estado"] == "CONFIRMADO"]
-    ingresos = sum(Decimal(p["monto"]) for p in confirmados)
-    unidades = defaultdict(int)
-    for p in confirmados:
-        for it in p["items"]:
-            unidades[it["sku"]] += int(it["cantidad"])
-    motivos = Counter(p.get("motivo", "?") for p in pedidos if p["estado"] == "RECHAZADO")
-
-    tiempos = []
-    for p in confirmados:
-        h = {x["estado"]: x["t"] for x in p.get("historial", [])}
-        if "PENDIENTE" in h and "CONFIRMADO" in h:
-            ini = datetime.fromisoformat(h["PENDIENTE"].replace("Z", "+00:00"))
-            fin = datetime.fromisoformat(h["CONFIRMADO"].replace("Z", "+00:00"))
-            tiempos.append((fin - ini).total_seconds() * 1000)
-
-    total = len(pedidos)
-    print(f"\n  Pedidos totales: {total}")
-    for estado, n in por_estado.most_common():
+    c = a["consulta"]
+    print(f"  {c['motor']} · como {c['identidad']} · {c['ms']} ms · {c['bytesEscaneados']} bytes escaneados")
+    total = a["total"]
+    if not total:
+        print("  Aun no hay pedidos terminados en el lake.")
+        return
+    print(f"\n  Pedidos terminados: {total}")
+    for estado, n in a["porEstado"].items():
         print(f"    {estado:<18}{n:>4}  ({n * 100 // total}%)")
-    print(f"\n  Ingresos confirmados: {pesos(ingresos)}")
-    if confirmados:
-        print(f"  Ticket promedio:      {pesos(ingresos / len(confirmados))}")
-    if tiempos:
-        print(f"  Tiempo promedio de PENDIENTE a CONFIRMADO: {int(sum(tiempos) / len(tiempos))} ms")
+    print(f"\n  Ingresos confirmados: {pesos(a['ingresos'])}")
+    if a["confirmados"]:
+        print(f"  Ticket promedio:      {pesos(a['ticket'])}")
+    if a["tiempoMs"] is not None:
+        print(f"  Tiempo promedio de PENDIENTE a CONFIRMADO: {a['tiempoMs']} ms")
     print("\n  Unidades vendidas por producto:")
-    for sku, n in sorted(unidades.items(), key=lambda x: -x[1]):
+    for sku, n in a["unidades"].items():
         print(f"    {sku:<18}{n:>4}")
-    if motivos:
+    if a["motivos"]:
         print("\n  Motivos de rechazo:")
-        for m, n in motivos.most_common():
+        for m, n in a["motivos"].items():
             print(f"    {m:<24}{n:>4}")
-    print("\n  Stock actual:")
-    mostrar_stock()
+    print("\n  Una de las consultas SQL:")
+    for linea in c["sql"].splitlines():
+        print("    " + linea.strip())
 
 
 def todo():
@@ -231,7 +216,7 @@ def todo():
         ("pedido duplicado", pedido, ["duplicado"]),
         ("stock GORRO-007 10 2", stock, ["GORRO-007", 10, 2]),
         ("correos", correos, []),
-        ("analitica", analitica, []),
+        ("analitica (espera a que el lake reciba los ultimos pedidos)", analitica, []),
     ]
     for nombre, fn, args in pasos:
         input(f"\n[Enter] para: {nombre} ")

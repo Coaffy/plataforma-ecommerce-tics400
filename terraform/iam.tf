@@ -59,6 +59,17 @@ locals {
       { Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.inventario.arn}/*" },
       { Effect = "Allow", Action = ["dynamodb:UpdateItem"], Resource = aws_dynamodb_table.stock.arn },
     ]
+    exportar_eventos = [
+      {
+        Effect   = "Allow"
+        Action   = ["dynamodb:DescribeStream", "dynamodb:GetRecords", "dynamodb:GetShardIterator"]
+        Resource = aws_dynamodb_table.pedidos.stream_arn
+      },
+      # dynamodb:ListStreams no admite permisos por recurso: AWS exige Resource = "*".
+      # Solo lista ARNs de streams; no da acceso a ningun dato.
+      { Effect = "Allow", Action = ["dynamodb:ListStreams"], Resource = "*" },
+      { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.lake.arn}/${local.prefijo_lake}/*" },
+    ]
   }
 }
 
@@ -126,5 +137,70 @@ resource "aws_iam_role_policy" "api_gateway" {
   policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Action = "sqs:SendMessage", Resource = aws_sqs_queue.sync_stock.arn }]
+  })
+}
+
+# ---------- Rol del analista (capa 5) ----------
+# Solo consulta: Athena en su workgroup, Glue de lectura y lectura del lake.
+# No tiene ningun permiso sobre DynamoDB, Step Functions, SQS ni Lambda.
+
+resource "aws_iam_role" "analista" {
+  name = "rol-analista"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { AWS = "arn:aws:iam::${local.cuenta}:root" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "analista" {
+  name = "permisos-analista"
+  role = aws_iam_role.analista.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "AthenaSoloEnSuWorkgroup"
+        Effect = "Allow"
+        Action = [
+          "athena:StartQueryExecution", "athena:GetQueryExecution", "athena:GetQueryResults",
+          "athena:StopQueryExecution", "athena:GetWorkGroup",
+        ]
+        Resource = aws_athena_workgroup.analitica.arn
+      },
+      {
+        Sid    = "CatalogoDeLectura"
+        Effect = "Allow"
+        Action = ["glue:GetDatabase", "glue:GetTable", "glue:GetTables", "glue:GetPartition", "glue:GetPartitions"]
+        Resource = [
+          "arn:aws:glue:${var.region}:${local.cuenta}:catalog",
+          aws_glue_catalog_database.analitica.arn,
+          aws_glue_catalog_table.pedidos.arn,
+        ]
+      },
+      { Sid = "LeerLake", Effect = "Allow", Action = "s3:GetObject", Resource = "${aws_s3_bucket.lake.arn}/${local.prefijo_lake}/*" },
+      {
+        Sid       = "ListarLake"
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket", "s3:GetBucketLocation"]
+        Resource  = aws_s3_bucket.lake.arn
+        Condition = { StringLike = { "s3:prefix" = ["${local.prefijo_lake}/*", ""] } }
+      },
+      {
+        Sid      = "ResultadosAthena"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]
+        Resource = "${aws_s3_bucket.resultados_athena.arn}/*"
+      },
+      {
+        Sid      = "BucketResultados"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
+        Resource = aws_s3_bucket.resultados_athena.arn
+      },
+    ]
   })
 }

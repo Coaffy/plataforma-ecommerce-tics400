@@ -24,12 +24,14 @@ provider "aws" {
   s3_use_path_style           = var.use_ministack
   skip_credentials_validation = var.use_ministack
   skip_metadata_api_check     = var.use_ministack
-  skip_requesting_account_id  = var.use_ministack
+  skip_requesting_account_id  = false # Glue y Athena necesitan la cuenta en sus ARN
 
   dynamic "endpoints" {
     for_each = var.use_ministack ? [var.ministack_endpoint] : []
     content {
       apigateway    = endpoints.value
+      athena        = endpoints.value
+      glue          = endpoints.value
       dynamodb      = endpoints.value
       iam           = endpoints.value
       lambda        = endpoints.value

@@ -119,6 +119,12 @@
   .apilada { display: flex; height: 26px; border-radius: 8px; overflow: hidden; background: #efebe2; }
   .apilada div { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 11.5px; font-weight: 700; transition: width .4s; }
 
+  .cab-analitica { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  button.consultar { border: none; background: var(--dark); color: #fff; padding: 9px 16px; border-radius: 9px; cursor: pointer; font: inherit; font-weight: 600; }
+  button.consultar:hover { background: #403e3a; }
+  button.consultar:disabled { opacity: .5; cursor: wait; }
+  pre.sql { background: var(--soft); border-radius: 10px; padding: 10px 12px; font-size: 12px; margin: 14px 0 0; white-space: pre-wrap; }
+
   @media (max-width: 1180px) {
     main { grid-template-columns: 1fr; }
     .kpis { grid-template-columns: repeat(2, 1fr); }
@@ -223,8 +229,14 @@
 
   <!-- Analitica -->
   <section class="card analitica">
-    <h2>Consulta analítica</h2>
-    <div class="hint">Calculada en vivo sobre la tabla pedidos con los datos generados durante la demo.</div>
+    <div class="cab-analitica">
+      <div>
+        <h2>Consulta analítica · Athena</h2>
+        <div class="hint">pedidos → DynamoDB Stream → exportar-eventos → S3 lake → Glue → Athena. No lee la tabla operativa.</div>
+      </div>
+      <button class="consultar" id="btnAnalitica">Consultar en Athena</button>
+    </div>
+    <div class="hint" id="aInfo">Aún no se consulta. Los pedidos llegan al lake unos segundos después de terminar.</div>
     <div class="kpis">
       <div class="kpi oscuro"><b id="kTotal">0</b><span>pedidos</span></div>
       <div class="kpi"><b id="kConf">0%</b><span>confirmados</span></div>
@@ -237,6 +249,7 @@
       <div><h3>Unidades vendidas por producto</h3><div id="aUnidades"><div class="vacio">—</div></div></div>
       <div><h3>Motivos de rechazo</h3><div id="aMotivos"><div class="vacio">—</div></div></div>
     </div>
+    <pre class="sql mono" id="aSql" hidden></pre>
   </section>
 </main>
 
@@ -291,6 +304,12 @@ document.querySelector("[data-accion=inventario]").addEventListener("click", asy
   bloquear(true);
   try { const r = await post("/api/inventario"); log(r.detalle, r.ok); } catch (e) { log(String(e), false); }
   bloquear(false);
+});
+
+$("btnAnalitica").addEventListener("click", async () => {
+  $("btnAnalitica").disabled = true;
+  try { const r = await post("/api/analitica"); log(r.detalle, r.ok); refrescar(); } catch (e) { log(String(e), false); }
+  $("btnAnalitica").disabled = false;
 });
 
 $("btnStock").addEventListener("click", async () => {
@@ -367,6 +386,10 @@ function pintarCorreos(correos) {
 }
 
 function pintarAnalitica(a) {
+  if (a.pendiente) return;
+  const c = a.consulta || {};
+  $("aInfo").textContent = `${c.motor} · como ${c.identidad} · ${c.ms} ms · ${c.bytesEscaneados} bytes escaneados`;
+  if (c.sql) { $("aSql").hidden = false; $("aSql").textContent = c.sql.replace(/\n\s+/g, "\n"); }
   $("kTotal").textContent = a.total;
   $("kConf").textContent = a.total ? Math.round((a.confirmados / a.total) * 100) + "%" : "0%";
   $("kIng").textContent = pesos(a.ingresos);

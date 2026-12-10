@@ -7,6 +7,10 @@ resource "aws_dynamodb_table" "pedidos" {
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "idPedido"
 
+  # El Stream alimenta la capa analitica (exportar-eventos) sin tocar el flujo de pedidos.
+  stream_enabled   = true
+  stream_view_type = "NEW_IMAGE"
+
   attribute {
     name = "idPedido"
     type = "S"

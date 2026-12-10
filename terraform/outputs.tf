@@ -29,3 +29,19 @@ output "tablas" {
 output "perfil_capacidad" {
   value = "${var.perfil}: API ${local.cap.api_rate} req/s por tienda, techo pago ${local.cap.techo_pago}"
 }
+
+output "bucket_lake" {
+  value = aws_s3_bucket.lake.bucket
+}
+
+output "athena_workgroup" {
+  value = aws_athena_workgroup.analitica.name
+}
+
+output "glue_database" {
+  value = aws_glue_catalog_database.analitica.name
+}
+
+output "rol_analista_arn" {
+  value = aws_iam_role.analista.arn
+}
