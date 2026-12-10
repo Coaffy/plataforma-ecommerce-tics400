@@ -1,0 +1,180 @@
+# Guía de inicio
+
+Cómo levantar la plataforma en tu computador y correr la demo, paso a paso. Los comandos son para **CMD en Windows**. En Mac, Linux o WSL son los mismos, cambiando `python` por `python3` y `\` por `/` en las rutas.
+
+## Requisitos (se instalan una sola vez)
+
+| Herramienta | Para qué | Cómo instalarla |
+| --- | --- | --- |
+| Docker Desktop | Corre Ministack, el emulador de AWS | [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/) |
+| Terraform 1.5 o superior | Crea la infraestructura | `winget install Hashicorp.Terraform` |
+| Python 3.10 o superior | Corre el panel y los scripts de la demo | [python.org/downloads](https://www.python.org/downloads/) |
+| Git | Clona el repositorio | `winget install Git.Git` |
+
+Después de instalar, **abre una terminal nueva** y revisa que todo responda:
+
+```
+docker --version
+terraform -version
+python --version
+git --version
+```
+
+## Paso 1: clonar el repositorio e instalar boto3
+
+```
+git clone https://github.com/Coaffy/plataforma-ecommerce-tics400.git
+cd plataforma-ecommerce-tics400
+pip install boto3
+```
+
+`boto3` es la librería de AWS para Python que usan el panel y los scripts de la demo.
+
+## Paso 2: levantar Ministack
+
+Abre Docker Desktop y espera a que diga *Engine running*. Luego, desde la carpeta del repositorio:
+
+```
+docker compose up -d --wait
+```
+
+Para revisar que quedó arriba:
+
+```
+docker ps
+```
+
+Tiene que aparecer un contenedor llamado `ministack`. Desde ahora, Ministack responde como AWS en `http://localhost:4566`. Corre dentro de Docker en segundo plano, así que no ocupa ninguna ventana.
+
+La primera vez tarda un poco más, porque descarga la imagen de Ministack.
+
+## Paso 3: desplegar la infraestructura con Terraform
+
+```
+cd terraform
+terraform init
+terraform apply
+```
+
+- `terraform init` descarga los providers de AWS y de archive. Solo hace falta la primera vez.
+- `terraform apply` muestra todo lo que va a crear y pide confirmación: escribe `yes`.
+
+Al terminar imprime los outputs:
+
+```
+api_url           = "http://localhost:4566/_aws/execute-api/ecommerce/demo"
+api_key           = "clave-tienda-demo-123"
+bucket_inventario = "inventario-tiendas"
+...
+```
+
+Para volver a verlos cuando quieras: `terraform output`.
+
+## Paso 4: abrir el panel de la demo
+
+Desde la carpeta del repositorio:
+
+```
+cd demo
+python panel.py
+```
+
+Se abre `http://localhost:8080` en el navegador. **Deja abierta esa ventana de CMD** mientras uses el panel; se cierra con Ctrl+C.
+
+El panel tiene cuatro zonas:
+
+| Zona | Qué muestra |
+| --- | --- |
+| **Acciones** (izquierda) | Botones para subir el inventario, lanzar cada tipo de pedido y enviar stock por API. Debajo, una bitácora con la respuesta de cada acción |
+| **Pedidos** (centro) | La lista de pedidos. Al hacer clic en uno se ve su avance por los estados y cada paso que ejecutó el coordinador, con los reintentos y los errores |
+| **Stock, cola y correos** (derecha) | El stock por producto (disponible, reservado y vendido), los mensajes en la cola y en la DLQ, y los últimos correos al cliente |
+| **Consulta analítica** (abajo) | Pedidos por estado, ingresos, ticket promedio, tiempo de confirmación, unidades por producto y motivos de rechazo |
+
+El panel se actualiza solo cada segundo y medio.
+
+### Orden sugerido para la demo
+
+1. **Subir inventario a S3:** se ve cómo se llena el stock (S3 → cola → `sync-stock` → DynamoDB).
+2. **Pedido que se confirma:** se recorren sus pasos hasta CONFIRMADO.
+3. **Pasarela caída:** aparecen 3 reintentos y después la compensación.
+4. **Sin stock**, **Tarjeta rechazada** y **Pedido duplicado.**
+5. **Stock por API:** se envía una versión nueva y después una vieja, que se descarta.
+6. **Consulta analítica**, para cerrar.
+
+## La demo desde la terminal (alternativa al panel)
+
+Desde la carpeta `demo`:
+
+| Comando | Qué hace |
+| --- | --- |
+| `python demo.py salud` | Revisa que Ministack responda y muestra el estado de cada servicio |
+| `python demo.py inventario` | Sube el CSV a S3 y muestra la tabla de stock resultante |
+| `python demo.py pedido ok` | Pedido que se confirma |
+| `python demo.py pedido sin-stock` | Se rechaza sin tocar el pago |
+| `python demo.py pedido rechazado` | La tarjeta es rechazada y se libera el stock |
+| `python demo.py pedido caida` | La pasarela no responde: 3 reintentos y compensación |
+| `python demo.py pedido duplicado` | El mismo pedido dos veces: no se duplica |
+| `python demo.py stock GORRO-007 10 2` | `PUT /stock/{sku}` con stock físico 10, versión 2 |
+| `python demo.py correos` | Correos que guardó SES |
+| `python demo.py analitica` | Consulta analítica final |
+| `python demo.py todo` | Todo lo anterior en orden, con una pausa (Enter) entre pasos |
+
+Los productos del inventario de ejemplo son `POLERA-001`, `ZAPATILLA-042` y `GORRO-007`, todos en versión 1. Un `PUT /stock` necesita una versión mayor para aplicarse.
+
+## Ver el backend por dentro (logs)
+
+En otra ventana de CMD:
+
+```
+docker logs -f ministack
+```
+
+Muestra en vivo cada Lambda que se ejecuta, cada paso del coordinador y los mensajes del código (por ejemplo, *Autorizado pedido…* o *Archivo de inventario recibido…*). Se cierra con Ctrl+C sin detener Ministack.
+
+## Apagar y empezar de cero
+
+Ministack pierde todo al apagarse, pero Terraform recuerda lo que creó en su archivo de estado. Por eso, al apagar, hay que borrar también ese archivo. Desde la carpeta del repositorio:
+
+```
+docker compose down
+del terraform\terraform.tfstate*
+```
+
+Para levantar de nuevo, repite los pasos 2, 3 y 4. Antes de presentar conviene hacerlo así, para que la analítica parta vacía.
+
+## Perfil Cyber (alta demanda)
+
+```
+cd terraform
+terraform apply -var perfil=cyber
+```
+
+Sube el límite de la API por tienda de 50 a 500 solicitudes por segundo. El techo de la Lambda `pago` no cambia, porque la pasarela no escala con nosotros. Para volver al perfil normal: `terraform apply`.
+
+## Desplegar en AWS real (opcional)
+
+Con credenciales de AWS configuradas (`aws configure`):
+
+```
+cd terraform
+terraform apply -var use_ministack=false -var bucket_inventario=inventario-tiendas-TU-NOMBRE -var remitente=TU-CORREO@ejemplo.com
+```
+
+- El nombre del bucket debe ser único en todo AWS.
+- SES envía un correo de verificación a `remitente`; hay que confirmarlo antes de que salgan correos.
+- Si la cuenta tiene un límite bajo de concurrencia de Lambda (cuentas nuevas o de laboratorio), la concurrencia reservada puede fallar. En ese caso, pon `techo_pago` y `techo_sync_stock` en `null` dentro de `terraform/locals.tf`.
+
+Para correr la demo contra AWS: `set USAR_AWS_REAL=1`, `set API_URL=<api_url del output>` y luego `python demo.py todo`. Los comandos `salud` y `correos` funcionan solo con Ministack.
+
+## Si algo falla
+
+| Problema | Solución |
+| --- | --- |
+| `docker compose` no funciona | Abre Docker Desktop y espera a que diga *Engine running* |
+| El puerto 4566 está ocupado | Hay otro emulador corriendo (por ejemplo LocalStack). Revisa con `docker ps` y detenlo |
+| `terraform apply` falla después de reiniciar Docker | Ministack perdió su estado. Borra `terraform\terraform.tfstate*` y vuelve a correr `terraform apply` |
+| El panel dice *Ministack no responde* | Docker está cerrado o Ministack se detuvo: `docker compose up -d --wait` |
+| El puerto 8080 está ocupado | `set PANEL_PORT=8090` y vuelve a correr `python panel.py` |
+| `python` no se encuentra | Prueba con `py` en vez de `python` |
+| `ModuleNotFoundError: No module named 'boto3'` | `pip install boto3` |
+| Un pedido se queda en PENDIENTE | Revisa los logs: `docker logs ministack --tail 50` |

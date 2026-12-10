@@ -1,0 +1,124 @@
+# Plataforma E-Commerce · Backend de pedidos para tiendas PYME
+
+Proyecto del curso **TICS400 Arquitectura Cloud** (Universidad Adolfo Ibáñez), Hito 3: infraestructura como código con Terraform y demostración en vivo sobre [Ministack](https://ministack.org), un emulador local de AWS.
+
+> **¿Quieres levantarlo?** Sigue la [guía de inicio](GUIA_INICIO.md), que va paso a paso desde cero.
+
+## Qué hace
+
+Es el backend que recibe los pedidos de una tienda online, reserva el stock, cobra el pago y avisa al cliente y a la tienda. También mantiene el stock sincronizado con el inventario de la tienda.
+
+Un componente coordina cada pedido (AWS Step Functions). Si algún paso falla, por ejemplo porque no hay stock o la pasarela de pago rechaza la tarjeta, el coordinador deshace lo que ya se había hecho: libera el stock o anula el pago.
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    T[Tienda PYME] -->|POST /pedidos<br>GET /pedidos/id<br>PUT /stock/sku| API[API Gateway<br>API key + límite por tienda]
+    T -->|sube inventario.csv| S3[(S3<br>inventario-tiendas)]
+
+    API --> RP[λ recibir-pedido]
+    API --> CP[λ consultar-pedido]
+    API -->|PUT /stock| Q
+    RP -->|PENDIENTE| PED[(DynamoDB<br>pedidos)]
+    RP -->|StartExecution| SF
+
+    subgraph SF[Step Functions · coordinador-pedido]
+        direction TB
+        R1[Reservar stock] --> R2[Autorizar pago] --> R3[Cobrar y confirmar] --> R4[Avisar]
+    end
+
+    SF --> ST[λ stock] --> STK[(DynamoDB<br>stock)]
+    SF --> PG[λ pago] --> PAS[Pasarela de pago<br>simulada]
+    SF --> NT[λ notificacion] --> SES[SES · correo al cliente]
+    SF -->|cambia el estado| PED
+    CP --> PED
+
+    S3 -->|evento| Q[SQS<br>cola-sync-stock + DLQ]
+    Q --> SY[λ sync-stock] --> STK
+```
+
+### El recorrido de un pedido
+
+1. La tienda envía `POST /pedidos`. API Gateway valida su API key y aplica su límite de solicitudes.
+2. `recibir-pedido` guarda el pedido como **PENDIENTE** en la tabla `pedidos`, inicia el coordinador y responde **202** al instante.
+3. El coordinador **reserva el stock** con una escritura condicional: si dos clientes compran la última unidad, solo uno la obtiene.
+4. **Autoriza el pago** con la pasarela: el dinero queda retenido, todavía no cobrado.
+5. **Cobra**, pasa las unidades de reservadas a vendidas y marca el pedido **CONFIRMADO**.
+6. **Avisa** por correo al cliente y envía un webhook firmado a la tienda.
+7. La tienda consulta `GET /pedidos/{id}` cuando quiera; la respuesta sale de la tabla, no del coordinador.
+
+Si un paso falla, el pedido termina **RECHAZADO** y se compensa: sin stock no se toca el pago; si el pago falla se libera el stock; si el cobro falla se anula la autorización y se libera el stock. Cada paso tiene 3 reintentos con espera creciente antes de compensar.
+
+### Sincronización de stock con la tienda
+
+La tienda es dueña de su inventario físico y lo informa de dos maneras:
+
+- **Archivo:** sube un CSV a S3. S3 genera un evento en `cola-sync-stock` y `sync-stock` actualiza la tabla.
+- **API:** `PUT /stock/{sku}` deja el mensaje directo en la misma cola, sin pasar por una Lambda.
+
+Cada actualización trae una **versión**; si llega una más vieja que la guardada, se descarta. El stock disponible se calcula como *stock físico − unidades reservadas*, para no perder las reservas en curso.
+
+### Decisiones de diseño
+
+| Decisión | Por qué |
+| --- | --- |
+| Step Functions como coordinador | Un solo componente decide el siguiente paso. Cada ejecución queda registrada y los reintentos se definen una sola vez |
+| Una sola cola (sync de stock) | El pedido no necesita colas porque lo coordina Step Functions. La cola solo absorbe las ráfagas de cambios de stock |
+| Dos tablas: `pedidos` y `stock` | Una responsabilidad cada una. Solo el coordinador cambia el estado de un pedido |
+| Idempotencia por `idPedido` | El nombre de la ejecución es el `idPedido`: si la tienda reenvía el pedido, no se procesa dos veces |
+| Concurrencia reservada en `pago` | Es un techo, no instancias encendidas: no cuesta y evita superar el límite de la pasarela |
+| Un rol IAM por componente | Cada rol tiene permisos solo sobre los recursos que usa |
+| Perfil `normal` / `cyber` | Una variable de Terraform sube los límites de la API para un evento de alta demanda |
+
+## Estructura del repositorio
+
+```
+.
+├── GUIA_INICIO.md            Paso a paso para levantar y usar la demo
+├── docker-compose.yml        Ministack (emulador de AWS) en http://localhost:4566
+│
+├── terraform/                Infraestructura como código
+│   ├── providers.tf          Provider de AWS apuntando a Ministack (o a AWS real)
+│   ├── variables.tf          Variables: use_ministack, perfil, bucket, remitente, etc.
+│   ├── locals.tf             Perfiles de capacidad normal/cyber y nombres de las Lambdas
+│   ├── datos.tf              DynamoDB, S3, SQS + DLQ, notificación S3→SQS, SSM, SES
+│   ├── lambda.tf             Las 6 Lambdas, la conexión cola→Lambda y Step Functions
+│   ├── api.tf                API Gateway: rutas, integración con SQS, API key, plan de uso
+│   ├── iam.tf                Un rol por componente, con permisos mínimos
+│   └── outputs.tf            URL de la API, API key, nombres de recursos
+│
+├── lambdas/                  Código Python de cada función (app.py)
+│   ├── recibir_pedido/       Valida, guarda PENDIENTE e inicia el coordinador
+│   ├── consultar_pedido/     Responde GET /pedidos/{id}
+│   ├── stock/                Reservar, vender y liberar (transacción condicional)
+│   ├── pago/                 Autorizar, cobrar y anular (pasarela simulada)
+│   ├── notificacion/         Correo con SES y webhook firmado a la tienda
+│   └── sync_stock/           Consume la cola y actualiza el stock
+│
+├── statemachine/
+│   └── coordinador.asl.json.tpl   Definición del coordinador (Amazon States Language)
+│
+└── demo/
+    ├── panel.py + panel.html Panel web de la demo (http://localhost:8080)
+    ├── demo.py               La misma demo, desde la terminal
+    └── datos/inventario.csv  Inventario de ejemplo
+```
+
+## Cómo se cumple el Hito 3
+
+| Requisito | Dónde se ve |
+| --- | --- |
+| Infraestructura declarativa en Terraform | Carpeta `terraform/` |
+| 1. `terraform apply` contra Ministack | [Guía de inicio, paso 3](GUIA_INICIO.md#paso-3-desplegar-la-infraestructura-con-terraform) |
+| 2. Ejecución en entorno de nube | Ministack emula los servicios de AWS en local. El mismo código despliega en AWS real con `-var use_ministack=false` ([guía](GUIA_INICIO.md#desplegar-en-aws-real-opcional)) |
+| 3. Transacción completa: archivo al storage, evento en la cola, cómputo y base de datos | Botón **Subir inventario a S3** del panel, o `python demo.py inventario` |
+| 3. Flujo de un pedido de punta a punta | Botones de pedido del panel, o `python demo.py pedido ok` |
+| 4. Consulta analítica final | Sección **Consulta analítica** del panel, o `python demo.py analitica` |
+
+## Diferencias entre la demo local y AWS real
+
+- **`GET /pedidos/{id}`:** en AWS puede resolverse con una integración directa de API Gateway con DynamoDB. Ministack no emula esa integración, así que en la demo lo atiende una Lambda mínima (`consultar-pedido`).
+- **Pasarela de pago:** es simulada. El token `tok_aprobada` aprueba, `tok_rechazada` rechaza y `tok_caida` simula que no responde.
+- **Correos y webhook:** Ministack guarda los correos en vez de enviarlos, y el webhook a la tienda solo se registra en el log mientras `webhook_url` esté vacío.
+- **Concurrencia aprovisionada:** para el perfil `cyber` está escrita y comentada en `terraform/lambda.tf`, porque Ministack no la emula.

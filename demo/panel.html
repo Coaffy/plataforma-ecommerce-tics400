@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plataforma E-Commerce · Demo en vivo</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #ffffff; --soft: #e9e5db; --ink: #222222; --muted: #6b675f;
+    --dark: #2b2a28; --orange: #e39b2e; --green: #2e9e62; --red: #b23a2e; --purple: #6a57b5; --blue: #3b8fd0;
+    --line: #ddd7ca;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  h1, h2 { font-family: Cambria, Georgia, serif; margin: 0; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px 6px; }
+  header h1 { font-size: 30px; }
+  header .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .estado { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-weight: 600; color: var(--ink); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); }
+  .dot.on { background: var(--green); box-shadow: 0 0 0 4px rgba(46,158,98,.15); }
+
+  main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 360px; gap: 18px; padding: 14px 28px 28px; }
+  .card { background: var(--card); border-radius: 14px; padding: 18px 20px; border: 1px solid var(--line); }
+  .card h2 { font-size: 19px; margin-bottom: 4px; }
+  .card .hint { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+  .col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+  /* acciones */
+  .acciones { background: var(--dark); color: #f4f1ea; border: none; }
+  .acciones h2 { color: #fff; }
+  .acciones .hint { color: #bdb8ad; }
+  .grupo { margin-top: 16px; }
+  .grupo-titulo { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--orange); font-weight: 700; margin-bottom: 8px; }
+  button.accion { width: 100%; text-align: left; border: 1px solid #45433f; background: #353431; color: #fff; padding: 9px 12px; border-radius: 9px; margin-bottom: 7px; cursor: pointer; font: inherit; transition: background .15s, transform .05s; }
+  button.accion:hover { background: #403e3a; }
+  button.accion:active { transform: translateY(1px); }
+  button.accion:disabled { opacity: .5; cursor: wait; }
+  button.accion b { display: block; font-size: 14px; }
+  button.accion span { font-size: 12px; color: #bdb8ad; }
+  button.principal { background: var(--orange); border-color: var(--orange); color: var(--dark); }
+  button.principal span { color: #4a3a1c; }
+  button.principal:hover { background: #eaa94a; }
+  .form-stock { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .form-stock select, .form-stock input { width: 100%; padding: 7px 8px; border-radius: 7px; border: 1px solid #45433f; background: #353431; color: #fff; font: inherit; }
+  .form-stock select { grid-column: span 2; }
+  .form-stock label { font-size: 11px; color: #bdb8ad; display: block; }
+  .bitacora { margin-top: 16px; border-top: 1px solid #45433f; padding-top: 12px; max-height: 210px; overflow: auto; }
+  .bitacora div { font-size: 12px; padding: 4px 0; color: #e4e0d6; border-bottom: 1px dashed #3e3c38; }
+  .bitacora time { color: var(--orange); margin-right: 6px; font-variant-numeric: tabular-nums; }
+  .bitacora .mal { color: #f1a49b; }
+
+  /* pedidos */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px; border-bottom: 1px solid #efebe2; font-variant-numeric: tabular-nums; }
+  tr.fila { cursor: pointer; }
+  tr.fila:hover td { background: #faf8f3; }
+  tr.fila.sel td { background: #fdf3e2; }
+  .num { text-align: right; }
+  .mono { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; }
+  .tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
+  .t-PENDIENTE { background: #fcebd2; color: #8a5a10; }
+  .t-STOCK_RESERVADO, .t-PAGO_AUTORIZADO { background: #e7e3f6; color: var(--purple); }
+  .t-CONFIRMADO { background: #e0f2e8; color: #1f7a49; }
+  .t-RECHAZADO { background: #f6e0dd; color: var(--red); }
+  .vacio { color: var(--muted); padding: 18px 8px; text-align: center; }
+  .tabla-pedidos { max-height: 300px; overflow: auto; }
+
+  /* recorrido */
+  .recorrido { background: var(--soft); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+  .recorrido .cab { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .recorrido .cab b { font-size: 15px; }
+  .pasos { display: flex; flex-wrap: wrap; gap: 6px 4px; align-items: center; margin-top: 12px; }
+  .paso { background: var(--card); border: 1.5px solid var(--line); border-radius: 9px; padding: 6px 10px; font-size: 12.5px; position: relative; }
+  .paso.ok { border-color: var(--green); }
+  .paso.fallo { border-color: var(--red); background: #fbefed; }
+  .paso.curso { border-color: var(--orange); animation: pulso 1s infinite; }
+  .paso small { display: block; color: var(--muted); font-size: 11px; }
+  .paso .reint { position: absolute; top: -8px; right: -6px; background: var(--red); color: #fff; border-radius: 999px; font-size: 10px; padding: 1px 6px; font-weight: 700; }
+  .flecha { color: var(--muted); font-size: 13px; }
+  @keyframes pulso { 50% { box-shadow: 0 0 0 4px rgba(227,155,46,.25); } }
+  .linea-estados { display: flex; gap: 0; margin-top: 12px; }
+  .linea-estados div { flex: 1; font-size: 11.5px; color: var(--muted); border-top: 3px solid var(--line); padding-top: 5px; }
+  .linea-estados div.hecho { border-color: var(--green); color: var(--ink); }
+  .linea-estados div.malo { border-color: var(--red); color: var(--red); font-weight: 700; }
+
+  /* stock */
+  .sku { padding: 9px 0; border-bottom: 1px solid #efebe2; }
+  .sku:last-child { border-bottom: none; }
+  .sku .top { display: flex; justify-content: space-between; font-size: 13px; }
+  .sku .top b { font-family: Consolas, monospace; font-size: 12.5px; }
+  .barra { display: flex; height: 9px; border-radius: 5px; overflow: hidden; background: #efebe2; margin: 6px 0 4px; }
+  .barra .d { background: var(--green); } .barra .r { background: var(--orange); } .barra .v { background: #b9b4a8; }
+  .leyenda { display: flex; gap: 12px; font-size: 11.5px; color: var(--muted); }
+  .leyenda i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .cifras { display: flex; gap: 10px; }
+  .cifra { flex: 1; background: var(--soft); border-radius: 10px; padding: 10px 12px; }
+  .cifra b { font-family: Cambria, Georgia, serif; font-size: 26px; display: block; line-height: 1.1; }
+  .cifra span { font-size: 11.5px; color: var(--muted); }
+  .correo { font-size: 12.5px; padding: 6px 0; border-bottom: 1px solid #efebe2; }
+  .correo:last-child { border-bottom: none; }
+  .correo small { color: var(--muted); display: block; }
+
+  /* analitica */
+  .analitica { grid-column: 1 / -1; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 6px 0 16px; }
+  .kpi { background: var(--soft); border-radius: 12px; padding: 12px 14px; }
+  .kpi b { font-family: Cambria, Georgia, serif; font-size: 30px; display: block; line-height: 1.1; }
+  .kpi span { font-size: 12px; color: var(--muted); }
+  .kpi.oscuro { background: var(--dark); color: #fff; }
+  .kpi.oscuro span { color: #bdb8ad; }
+  .tres { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 22px; }
+  .tres h3 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .hbar { display: grid; grid-template-columns: 175px 1fr 32px; align-items: center; gap: 8px; font-size: 12.5px; margin-bottom: 6px; }
+  .hbar .track { height: 12px; background: #efebe2; border-radius: 6px; overflow: hidden; }
+  .hbar .fill { height: 100%; border-radius: 6px; transition: width .4s; }
+  .apilada { display: flex; height: 26px; border-radius: 8px; overflow: hidden; background: #efebe2; }
+  .apilada div { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 11.5px; font-weight: 700; transition: width .4s; }
+
+  @media (max-width: 1180px) {
+    main { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .tres { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Plataforma E-Commerce</h1>
+    <div class="sub">Demo en vivo sobre Ministack · TICS400 Arquitectura Cloud</div>
+  </div>
+  <div class="estado">
+    <span id="actualizado">—</span>
+    <span class="pill"><span class="dot" id="dot"></span><span id="txtEstado">Conectando…</span></span>
+  </div>
+</header>
+
+<main>
+  <!-- Acciones -->
+  <div class="col">
+    <section class="card acciones">
+      <h2>Acciones</h2>
+      <div class="hint">Cada botón hace lo mismo que haría la tienda real.</div>
+
+      <div class="grupo">
+        <div class="grupo-titulo">1 · Sincronizar inventario</div>
+        <button class="accion principal" data-accion="inventario">
+          <b>Subir inventario a S3</b>
+          <span>S3 → cola-sync-stock → sync-stock → DynamoDB</span>
+        </button>
+      </div>
+
+      <div class="grupo">
+        <div class="grupo-titulo">2 · Pedidos</div>
+        <button class="accion principal" data-caso="ok"><b>Pedido que se confirma</b><span>2 poleras + 1 zapatilla</span></button>
+        <button class="accion" data-caso="sin-stock"><b>Sin stock</b><span>No se toca el pago</span></button>
+        <button class="accion" data-caso="rechazado"><b>Tarjeta rechazada</b><span>Se libera el stock reservado</span></button>
+        <button class="accion" data-caso="caida"><b>Pasarela caída</b><span>3 reintentos y luego compensa</span></button>
+        <button class="accion" data-caso="duplicado"><b>Pedido duplicado</b><span>La tienda lo reenvía: no se duplica</span></button>
+      </div>
+
+      <div class="grupo">
+        <div class="grupo-titulo">3 · Stock por API · PUT /stock/{sku}</div>
+        <div class="form-stock">
+          <select id="fSku">
+            <option>GORRO-007</option><option>POLERA-001</option><option>ZAPATILLA-042</option>
+          </select>
+          <div><label>Stock físico</label><input id="fFisico" type="number" value="10" min="0"></div>
+          <div><label>Versión</label><input id="fVersion" type="number" value="2" min="1"></div>
+        </div>
+        <button class="accion" id="btnStock" style="margin-top:8px"><b>Enviar stock de la tienda</b><span>Una versión vieja se descarta</span></button>
+      </div>
+
+      <div class="bitacora" id="bitacora"><div style="color:#bdb8ad">Aquí aparece cada acción.</div></div>
+    </section>
+  </div>
+
+  <!-- Pedidos -->
+  <div class="col">
+    <section class="card">
+      <h2>Pedidos</h2>
+      <div class="hint">Haz clic en un pedido para ver cómo lo coordinó Step Functions.</div>
+      <div class="recorrido" id="recorrido">
+        <div class="vacio">Lanza un pedido o elige uno de la tabla.</div>
+      </div>
+      <div class="tabla-pedidos">
+        <table>
+          <thead><tr><th>Pedido</th><th>Estado</th><th class="num">Monto</th><th>Motivo</th><th class="num">Hora</th></tr></thead>
+          <tbody id="tPedidos"><tr><td colspan="5" class="vacio">Sin pedidos todavía.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Stock, cola, correos -->
+  <div class="col">
+    <section class="card">
+      <h2>Stock · tabla stock</h2>
+      <div class="leyenda" style="margin:2px 0 6px">
+        <span><i style="background:var(--green)"></i>disponible</span>
+        <span><i style="background:var(--orange)"></i>reservado</span>
+        <span><i style="background:#b9b4a8"></i>vendido</span>
+      </div>
+      <div id="stock"><div class="vacio">Sube el inventario para cargar el stock.</div></div>
+    </section>
+    <section class="card">
+      <h2>Cola de sincronización</h2>
+      <div class="hint">La única cola de la arquitectura.</div>
+      <div class="cifras">
+        <div class="cifra"><b id="qVis">0</b><span>en cola</span></div>
+        <div class="cifra"><b id="qProc">0</b><span>procesándose</span></div>
+        <div class="cifra"><b id="qDlq">0</b><span>en DLQ</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Correos (SES)</h2>
+      <div id="correos"><div class="vacio">Aún no se envían correos.</div></div>
+    </section>
+  </div>
+
+  <!-- Analitica -->
+  <section class="card analitica">
+    <h2>Consulta analítica</h2>
+    <div class="hint">Calculada en vivo sobre la tabla pedidos con los datos generados durante la demo.</div>
+    <div class="kpis">
+      <div class="kpi oscuro"><b id="kTotal">0</b><span>pedidos</span></div>
+      <div class="kpi"><b id="kConf">0%</b><span>confirmados</span></div>
+      <div class="kpi"><b id="kIng">$0</b><span>ingresos confirmados</span></div>
+      <div class="kpi"><b id="kTicket">$0</b><span>ticket promedio</span></div>
+      <div class="kpi"><b id="kTiempo">—</b><span>de PENDIENTE a CONFIRMADO</span></div>
+    </div>
+    <div class="tres">
+      <div><h3>Pedidos por estado</h3><div class="apilada" id="aEstados"></div><div class="leyenda" id="aEstadosLeyenda" style="margin-top:8px"></div></div>
+      <div><h3>Unidades vendidas por producto</h3><div id="aUnidades"><div class="vacio">—</div></div></div>
+      <div><h3>Motivos de rechazo</h3><div id="aMotivos"><div class="vacio">—</div></div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const NOMBRES = {
+  ReservarStock: "Reservar stock", MarcarStockReservado: "STOCK_RESERVADO", AutorizarPago: "Autorizar pago",
+  MarcarPagoAutorizado: "PAGO_AUTORIZADO", CobrarPago: "Cobrar", VenderStock: "Vender stock",
+  MarcarConfirmado: "CONFIRMADO", Avisar: "Avisar (correo + tienda)", Confirmado: "Fin",
+  AnularAutorizacion: "Anular autorización", LiberarStock: "Liberar stock", MarcarRechazado: "RECHAZADO",
+  NotificarRechazo: "Avisar rechazo", Rechazado: "Fin", RequiereRevision: "Revisión manual"
+};
+const COLOR_ESTADO = { PENDIENTE: "#e39b2e", STOCK_RESERVADO: "#6a57b5", PAGO_AUTORIZADO: "#8b7bd0", CONFIRMADO: "#2e9e62", RECHAZADO: "#b23a2e" };
+const LINEA = ["PENDIENTE", "STOCK_RESERVADO", "PAGO_AUTORIZADO", "CONFIRMADO"];
+
+let seleccionado = null;
+let ultimoEstado = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pesos = (n) => "$" + Math.round(n || 0).toLocaleString("es-CL");
+const hora = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString("es-CL", { hour12: false }); };
+const corto = (id) => String(id || "").replace(/^tienda-demo-/, "");
+
+function log(texto, ok = true) {
+  const b = $("bitacora");
+  if (b.dataset.vacio !== "no") { b.innerHTML = ""; b.dataset.vacio = "no"; }
+  const d = document.createElement("div");
+  d.innerHTML = `<time>${new Date().toLocaleTimeString("es-CL", { hour12: false })}</time><span class="${ok ? "" : "mal"}">${esc(texto)}</span>`;
+  b.prepend(d);
+}
+
+async function post(url, cuerpo) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo || {}) });
+  return r.json();
+}
+
+function bloquear(on) { document.querySelectorAll("button.accion").forEach((b) => (b.disabled = on)); }
+
+document.querySelectorAll("[data-caso]").forEach((btn) =>
+  btn.addEventListener("click", async () => {
+    bloquear(true);
+    try {
+      const r = await post("/api/pedido", { caso: btn.dataset.caso });
+      log(`${btn.querySelector("b").textContent}: ${r.detalle}`, r.ok);
+      if (r.idPedido) { seleccionado = r.idPedido; refrescar(); }
+    } catch (e) { log("No se pudo contactar el panel: " + e, false); }
+    bloquear(false);
+  })
+);
+
+document.querySelector("[data-accion=inventario]").addEventListener("click", async () => {
+  bloquear(true);
+  try { const r = await post("/api/inventario"); log(r.detalle, r.ok); } catch (e) { log(String(e), false); }
+  bloquear(false);
+});
+
+$("btnStock").addEventListener("click", async () => {
+  bloquear(true);
+  try {
+    const r = await post("/api/stock", { sku: $("fSku").value, fisico: $("fFisico").value, version: $("fVersion").value });
+    log(r.detalle, r.ok);
+    $("fVersion").value = Number($("fVersion").value) + 1;
+  } catch (e) { log(String(e), false); }
+  bloquear(false);
+});
+
+function pintarPedidos(pedidos) {
+  const tb = $("tPedidos");
+  if (!pedidos.length) { tb.innerHTML = `<tr><td colspan="5" class="vacio">Sin pedidos todavía.</td></tr>`; return; }
+  tb.innerHTML = pedidos.map((p) => `
+    <tr class="fila ${p.idPedido === seleccionado ? "sel" : ""}" data-id="${esc(p.idPedido)}">
+      <td class="mono">${esc(corto(p.idPedido))}</td>
+      <td><span class="tag t-${esc(p.estado)}">${esc(p.estado)}</span></td>
+      <td class="num">${pesos(p.monto)}</td>
+      <td>${esc(p.motivo || "")}</td>
+      <td class="num">${hora(p.creado)}</td>
+    </tr>`).join("");
+  tb.querySelectorAll("tr.fila").forEach((tr) => tr.addEventListener("click", () => { seleccionado = tr.dataset.id; refrescar(); }));
+}
+
+async function pintarRecorrido(pedidos) {
+  const cont = $("recorrido");
+  const p = pedidos.find((x) => x.idPedido === seleccionado);
+  if (!p) { cont.innerHTML = `<div class="vacio">Lanza un pedido o elige uno de la tabla.</div>`; return; }
+  let pasos = [];
+  try { pasos = (await (await fetch("/api/recorrido/" + encodeURIComponent(p.idPedido))).json()).pasos || []; } catch (e) {}
+  const hechos = (p.historial || []).map((h) => h.estado);
+  const linea = LINEA.map((e) => {
+    if (p.estado === "RECHAZADO" && !hechos.includes(e)) return `<div class="${e === "CONFIRMADO" ? "malo" : ""}">${e === "CONFIRMADO" ? "RECHAZADO" : e}</div>`;
+    const h = (p.historial || []).find((x) => x.estado === e);
+    return `<div class="${h ? "hecho" : ""}">${e}${h ? "<br>" + hora(h.t) : ""}</div>`;
+  }).join("");
+  const chips = pasos.map((s, i) => {
+    const reint = s.intentos > 1 ? `<span class="reint">${s.intentos} intentos</span>` : "";
+    const cls = s.resultado === "fallo" ? "fallo" : s.resultado === "ok" ? "ok" : "curso";
+    const err = s.errores.length ? `<small>${esc(s.errores[s.errores.length - 1])}</small>` : `<small>${hora(s.t)}</small>`;
+    return `${i ? '<span class="flecha">→</span>' : ""}<div class="paso ${cls}">${reint}${esc(NOMBRES[s.nombre] || s.nombre)}${err}</div>`;
+  }).join("");
+  cont.innerHTML = `
+    <div class="cab"><b class="mono">${esc(p.idPedido)}</b><span class="tag t-${esc(p.estado)}">${esc(p.estado)}${p.motivo ? " · " + esc(p.motivo) : ""}</span></div>
+    <div class="linea-estados">${linea}</div>
+    <div class="pasos">${chips || '<span class="hint">Esperando al coordinador…</span>'}</div>`;
+}
+
+function pintarStock(stock) {
+  const c = $("stock");
+  if (!stock.length) { c.innerHTML = `<div class="vacio">Sube el inventario para cargar el stock.</div>`; return; }
+  c.innerHTML = stock.map((s) => {
+    const d = +s.disponible || 0, r = +s.reservado || 0, v = +s.vendido || 0, t = Math.max(d + r + v, 1);
+    return `<div class="sku">
+      <div class="top"><b>${esc(s.sku || s.pk)}</b><span>${d} disp. · ${r} res. · ${v} vend. · v${esc(s.versionTienda ?? "-")}</span></div>
+      <div class="barra"><div class="d" style="width:${(d / t) * 100}%"></div><div class="r" style="width:${(r / t) * 100}%"></div><div class="v" style="width:${(v / t) * 100}%"></div></div>
+    </div>`;
+  }).join("");
+}
+
+function pintarCola(cola) {
+  const q = cola["cola-sync-stock"] || {}, dlq = cola["cola-sync-stock-dlq"] || {};
+  $("qVis").textContent = q.visibles ?? "–";
+  $("qProc").textContent = q.enProceso ?? "–";
+  $("qDlq").textContent = dlq.visibles ?? "–";
+}
+
+function pintarCorreos(correos) {
+  $("correos").innerHTML = correos.length
+    ? correos.map((m) => `<div class="correo">${esc(m.asunto)}<small>para ${esc(m.para)}</small></div>`).join("")
+    : `<div class="vacio">Aún no se envían correos.</div>`;
+}
+
+function pintarAnalitica(a) {
+  $("kTotal").textContent = a.total;
+  $("kConf").textContent = a.total ? Math.round((a.confirmados / a.total) * 100) + "%" : "0%";
+  $("kIng").textContent = pesos(a.ingresos);
+  $("kTicket").textContent = pesos(a.ticket);
+  $("kTiempo").textContent = a.tiempoMs == null ? "—" : a.tiempoMs + " ms";
+  const est = Object.entries(a.porEstado || {});
+  $("aEstados").innerHTML = est.map(([e, n]) => `<div style="width:${(n / Math.max(a.total, 1)) * 100}%;background:${COLOR_ESTADO[e] || "#999"}">${n}</div>`).join("");
+  $("aEstadosLeyenda").innerHTML = est.map(([e]) => `<span><i style="background:${COLOR_ESTADO[e] || "#999"}"></i>${esc(e)}</span>`).join("");
+  const barras = (obj, color) => {
+    const ent = Object.entries(obj || {});
+    if (!ent.length) return `<div class="vacio">—</div>`;
+    const max = Math.max(...ent.map(([, n]) => n));
+    return ent.map(([k, n]) => `<div class="hbar"><span class="mono">${esc(k)}</span><div class="track"><div class="fill" style="width:${(n / max) * 100}%;background:${color}"></div></div><b class="num">${n}</b></div>`).join("");
+  };
+  $("aUnidades").innerHTML = barras(a.unidades, "var(--green)");
+  $("aMotivos").innerHTML = barras(a.motivos, "var(--red)");
+}
+
+async function refrescar() {
+  try {
+    const d = await (await fetch("/api/estado")).json();
+    $("dot").classList.toggle("on", d.ministack);
+    $("txtEstado").textContent = d.ministack ? "Ministack conectado" : "Ministack no responde";
+    $("actualizado").textContent = "actualizado " + new Date().toLocaleTimeString("es-CL", { hour12: false });
+    pintarPedidos(d.pedidos);
+    pintarStock(d.stock);
+    pintarCola(d.cola);
+    pintarCorreos(d.correos);
+    pintarAnalitica(d.analitica);
+    await pintarRecorrido(d.pedidos);
+  } catch (e) {
+    $("dot").classList.remove("on");
+    $("txtEstado").textContent = "El panel no responde";
+  }
+}
+
+refrescar();
+setInterval(refrescar, 1500);
+</script>
+</body>
+</html>
