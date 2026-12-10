@@ -179,6 +179,12 @@ resource "aws_api_gateway_stage" "demo" {
   rest_api_id   = aws_api_gateway_rest_api.pedidos.id
   deployment_id = aws_api_gateway_deployment.pedidos.id
   stage_name    = "demo"
+
+  # No se configuran access logs. Ministack devuelve un access_log_settings vacio despues de
+  # crear el stage; se ignora para que el plan siguiente al primer apply no muestre cambios.
+  lifecycle {
+    ignore_changes = [access_log_settings]
+  }
 }
 
 # ---------- Una API key por tienda + plan de uso (limite por tienda) ----------

@@ -57,8 +57,9 @@ terraform init
 terraform apply
 ```
 
-- `terraform init` descarga los providers de AWS y de archive. Solo hace falta la primera vez.
-- `terraform apply` muestra todo lo que va a crear y pide confirmación: escribe `yes`.
+- `terraform init` descarga los providers de AWS y de archive, en las versiones fijadas en `.terraform.lock.hcl`. Solo hace falta la primera vez.
+- `terraform apply` muestra todo lo que va a crear y pide confirmación: escribe `yes`. Tarda alrededor de un minuto y medio.
+- Ministack usa el workspace `default` (el que trae Terraform), con los valores por defecto, que son los mismos de `envs/ministack.tfvars`. AWS real usa otro workspace: ver [Desplegar en AWS real](#desplegar-en-aws-real).
 
 Al terminar imprime los outputs:
 
@@ -86,21 +87,12 @@ El panel tiene cuatro zonas:
 
 | Zona | Qué muestra |
 | --- | --- |
-| **Acciones** (izquierda) | Botones para subir el inventario, lanzar cada tipo de pedido y enviar stock por API. Debajo, una bitácora con la respuesta de cada acción |
-| **Pedidos** (centro) | La lista de pedidos. Al hacer clic en uno se ve su avance por los estados y cada paso que ejecutó el coordinador, con los reintentos y los errores |
+| **Acciones** (izquierda) | Botones para subir el inventario, lanzar cada tipo de pedido, lanzar una carga de 30 pedidos a la vez y enviar stock por API. Debajo, una bitácora con la respuesta de cada acción |
+| **Pedidos** (centro) | La lista de pedidos (la tabla operativa). Al hacer clic en uno se ve su avance por los estados y cada paso que ejecutó el coordinador, con los reintentos y los errores |
 | **Stock, cola y correos** (derecha) | El stock por producto (disponible, reservado y vendido), los mensajes en la cola y en la DLQ, y los últimos correos al cliente |
-| **Consulta analítica** (abajo) | Pedidos por estado, ingresos, ticket promedio, tiempo de confirmación, unidades por producto y motivos de rechazo |
+| **Consulta analítica · Athena** (abajo) | Con el botón **Consultar en Athena**: pedidos por estado, ingresos, ticket promedio, tiempo de confirmación, unidades por producto y motivos de rechazo. Sale del data lake (no de la tabla `pedidos`), consultado como `rol-analista`. Muestra cuántos archivos hay en el lake, los bytes escaneados y una de las consultas SQL |
 
-El panel se actualiza solo cada segundo y medio.
-
-### Orden sugerido para la demo
-
-1. **Subir inventario a S3:** se ve cómo se llena el stock (S3 → cola → `sync-stock` → DynamoDB).
-2. **Pedido que se confirma:** se recorren sus pasos hasta CONFIRMADO.
-3. **Pasarela caída:** aparecen 3 reintentos y después la compensación.
-4. **Sin stock**, **Tarjeta rechazada** y **Pedido duplicado.**
-5. **Stock por API:** se envía una versión nueva y después una vieja, que se descarta.
-6. **Consulta analítica**, para cerrar.
+El panel se actualiza solo cada segundo y medio. La consulta analítica se corre solo al apretar el botón, porque cada consulta a Athena se cobra.
 
 ## La demo desde la terminal (alternativa al panel)
 
@@ -108,7 +100,7 @@ Desde la carpeta `demo`:
 
 | Comando | Qué hace |
 | --- | --- |
-| `python demo.py salud` | Revisa que Ministack responda y muestra el estado de cada servicio |
+| `python demo.py salud` | Revisa que Ministack responda y muestra el estado de cada servicio (en AWS: la identidad y la API) |
 | `python demo.py inventario` | Sube el CSV a S3 y muestra la tabla de stock resultante |
 | `python demo.py pedido ok` | Pedido que se confirma |
 | `python demo.py pedido sin-stock` | Se rechaza sin tocar el pago |
@@ -119,10 +111,12 @@ Desde la carpeta `demo`:
 | `python demo.py aislamiento` | Con la key de una tienda no se puede crear, leer ni cambiar el stock de otra |
 | `python demo.py carga 30` | 30 pedidos concurrentes: cuántos terminan CONFIRMADO o RECHAZADO y con qué motivo |
 | `python demo.py correos` | Correos que guardó SES |
-| `python demo.py analitica` | Consulta analítica final |
-| `python demo.py todo` | Todo lo anterior en orden, con una pausa (Enter) entre pasos |
+| `python demo.py analitica` | Consulta analítica en Athena sobre el data lake, como `rol-analista` |
+| `python demo.py todo` | Salud, inventario, los 5 pedidos, stock por API, correos y analítica en orden, con una pausa (Enter) entre pasos |
 
-Los productos del inventario de ejemplo son `POLERA-001`, `ZAPATILLA-042` y `GORRO-007`, todos en versión 1. Un `PUT /stock` necesita una versión mayor para aplicarse.
+Los productos del inventario de ejemplo son `POLERA-001`, `ZAPATILLA-042` y `GORRO-007`, todos en versión 1. Un `PUT /stock` necesita una versión mayor para aplicarse. La carga usa un producto aparte, `CALCETIN-100`, que repone por API antes de lanzar los pedidos.
+
+La tienda de cada solicitud sale de la API key. La demo usa la de `tienda-demo` (`clave-tienda-demo-123`); `tienda-norte` (`clave-tienda-norte-456`) solo se usa en `aislamiento`. Las tiendas y sus keys se definen en la variable `tiendas`.
 
 ## Ver el backend por dentro (logs)
 
@@ -164,12 +158,12 @@ Para que se note en la demo, se le agrega latencia a la pasarela simulada:
 
 ```
 cd terraform
-terraform apply -var latencia_pasarela_ms=1500
+terraform apply -var latencia_pasarela_ms=1000
 cd ..\demo
 python demo.py carga 30
 ```
 
-`carga` repone el producto `CALCETIN-100` por `PUT /stock` con 30 unidades y lanza 30 pedidos a la vez, de 1 unidad cada uno. Muestra cómo avanzan y, al final, cuántos terminaron CONFIRMADO o RECHAZADO, con qué motivo, el tiempo de proceso y cuántos reintentos por throttling hubo. Con 1.500 ms de latencia, los 30 se confirman en unos 2 minutos, en tandas de 5. Con la regla anterior (3 intentos en ~7 s), la mayoría terminaba RECHAZADO.
+`carga` repone el producto `CALCETIN-100` por `PUT /stock` con 30 unidades y lanza 30 pedidos a la vez, de 1 unidad cada uno. Muestra cómo avanzan y, al final, cuántos terminaron CONFIRMADO o RECHAZADO, con qué motivo, el tiempo de proceso y cuántos reintentos por throttling hubo. Con 1.000 ms de latencia, los 30 se confirman en poco más de un minuto, en tandas de 5, con unos 75 reintentos por throttling (medido en Ministack). Con la regla anterior (3 intentos en ~7 s), la mayoría terminaba RECHAZADO: en una prueba, 25 de 30. Con latencia, cada pedido normal tarda unos 4 s en vez de menos de 1 s.
 
 En el panel, el botón **Carga: 30 pedidos a la vez** hace lo mismo y deja ver cómo avanzan los pedidos en la tabla.
 
