@@ -196,6 +196,39 @@ def demo_aws():
     return PEDIDOS_DEMO * costo_pedido() + athena
 
 
+GRUPOS = ["Step Functions", "SES", "Lambda", "Sincronización de stock", "DynamoDB", "API Gateway"]
+
+
+def _grupo(nombre):
+    return next((g for g in GRUPOS if nombre.startswith(g)), "Resto")
+
+
+def por_servicio(ses=SES_PLAN):
+    """Mes normal y mes con Cyber agrupados por servicio (lo usa el panel de la demo).
+
+    Las filas suman exactamente los totales de mes_normal() y mes_normal() + cyber().
+    """
+    filas = {g: [0.0, 0.0] for g in GRUPOS + ["Resto"]}
+    for nombre, costo in mes_normal(ses)[0]:
+        filas[_grupo(nombre)][0] += costo
+        filas[_grupo(nombre)][1] += costo
+    for nombre, *_, costo in por_pedido(ses):
+        filas[_grupo(nombre)][1] += PEDIDOS_CYBER * costo
+    cy = dict(zip(["pedidos", "aprovisionada", "stock"], [c for _, c in cyber(ses)[0]]))
+    filas["Lambda"][1] += cy["aprovisionada"]
+    filas["Sincronización de stock"][1] += cy["stock"]
+    return {
+        "region": "us-east-1",
+        "pedido": costo_pedido(ses),
+        "normal": mes_normal(ses)[1],
+        "mesCyber": mes_normal(ses)[1] + cyber(ses)[1],
+        "demo": demo_aws(),
+        "pedidosMes": PEDIDOS_MES,
+        "pedidosCyber": PEDIDOS_CYBER,
+        "servicios": [{"servicio": g, "normal": v[0], "mesCyber": v[1]} for g, v in filas.items()],
+    }
+
+
 # ---------------------------------------------------------------- salida
 
 def tabla(cabecera, filas):

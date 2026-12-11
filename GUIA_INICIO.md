@@ -83,7 +83,7 @@ python panel.py
 
 Se abre `http://localhost:8080` en el navegador. **Deja abierta esa ventana de CMD** mientras uses el panel; se cierra con Ctrl+C.
 
-El panel tiene cuatro zonas:
+El panel tiene cinco zonas:
 
 | Zona | Qué muestra |
 | --- | --- |
@@ -91,6 +91,7 @@ El panel tiene cuatro zonas:
 | **Pedidos** (centro) | La lista de pedidos (la tabla operativa). Al hacer clic en uno se ve su avance por los estados y cada paso que ejecutó el coordinador, con los reintentos y los errores |
 | **Stock, cola y correos** (derecha) | El stock por producto (disponible, reservado y vendido), los mensajes en la cola y en la DLQ, y los últimos correos al cliente |
 | **Consulta analítica · Athena** (abajo) | Con el botón **Consultar en Athena**: pedidos por estado, ingresos, ticket promedio, tiempo de confirmación, unidades por producto y motivos de rechazo. Sale del data lake (no de la tabla `pedidos`), consultado como `rol-analista`. Muestra cuántos archivos hay en el lake, los bytes escaneados y una de las consultas SQL |
+| **Costo en AWS real** (al final) | Costo por pedido, mes normal, mes con Cyber y costo de la demo en AWS, más una tabla por servicio. Sale de `scripts/costos.py`, con las mismas cifras que [COSTOS.md](COSTOS.md). No consulta AWS: es una estimación con precios de lista |
 
 El panel se actualiza solo cada segundo y medio. La consulta analítica se corre solo al apretar el botón, porque cada consulta a Athena se cobra.
 

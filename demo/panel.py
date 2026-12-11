@@ -4,7 +4,7 @@ Uso (desde la carpeta demo):
     python panel.py
 
 Muestra en vivo los pedidos, el recorrido del coordinador, el stock, la cola,
-los correos y la analitica, con botones para lanzar cada caso de la demo.
+los correos, la analitica y el costo estimado en AWS, con botones para lanzar cada caso de la demo.
 Requiere: pip install boto3
 """
 import json
@@ -20,6 +20,9 @@ from boto3.dynamodb.types import TypeDeserializer
 
 import analitica  # consulta en Athena sobre el data lake
 import demo  # reutiliza la configuracion y los casos de demo.py
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+import costos  # las mismas cifras que COSTOS.md
 
 PUERTO = int(os.environ.get("PANEL_PORT", "8080"))
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -225,6 +228,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(cuerpo)))
             self.end_headers()
             self.wfile.write(cuerpo)
+        elif self.path == "/api/costos":
+            self._json(costos.por_servicio())
         elif self.path == "/api/estado":
             self._json(estado_general())
         elif self.path.startswith("/api/recorrido/"):

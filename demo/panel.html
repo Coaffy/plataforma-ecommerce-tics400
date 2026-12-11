@@ -126,9 +126,17 @@
   button.consultar:disabled { opacity: .5; cursor: wait; }
   pre.sql { background: var(--soft); border-radius: 10px; padding: 10px 12px; font-size: 12px; margin: 14px 0 0; white-space: pre-wrap; }
 
+  /* costos */
+  .costos { grid-column: 1 / -1; }
+  .cab-costos { display: flex; align-items: baseline; gap: 10px; }
+  .costos-cuerpo { display: grid; grid-template-columns: 1fr 1.3fr; gap: 22px; align-items: start; }
+  .costos .kpis { grid-template-columns: repeat(2, 1fr); margin: 0; }
+  .costos tfoot td { font-weight: 700; border-bottom: none; }
+
   @media (max-width: 1180px) {
     main { grid-template-columns: 1fr; }
     .kpis { grid-template-columns: repeat(2, 1fr); }
+    .costos-cuerpo { grid-template-columns: 1fr; }
     .tres { grid-template-columns: 1fr; }
   }
 </style>
@@ -253,6 +261,27 @@
       <div><h3>Motivos de rechazo</h3><div id="aMotivos"><div class="vacio">—</div></div></div>
     </div>
     <pre class="sql mono" id="aSql" hidden></pre>
+  </section>
+
+  <!-- Costos -->
+  <section class="card costos">
+    <div class="cab-costos"><h2>Costo en AWS real</h2><span class="hint" id="cRegion"></span></div>
+    <div class="costos-cuerpo">
+      <div class="kpis">
+        <div class="kpi oscuro"><b id="cPedido">—</b><span>por pedido</span></div>
+        <div class="kpi oscuro"><b id="cNormal">—</b><span id="cNormalTxt">mes normal</span></div>
+        <div class="kpi"><b id="cCyber">—</b><span id="cCyberTxt">mes con Cyber</span></div>
+        <div class="kpi"><b id="cDemo">—</b><span>esta demo en AWS, con terraform destroy</span></div>
+      </div>
+      <div>
+        <table>
+          <thead><tr><th>Servicio</th><th class="num">Mes normal</th><th class="num">Mes con Cyber</th></tr></thead>
+          <tbody id="cServicios"></tbody>
+          <tfoot id="cTotal"></tfoot>
+        </table>
+        <div class="hint" style="margin-top:8px">Precios de lista, sin capa gratuita. Todo se cobra por uso: sin pedidos, el costo fijo es casi cero. Sale de <span class="mono">scripts/costos.py</span>; el detalle y los supuestos están en COSTOS.md.</div>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -444,6 +473,28 @@ async function refrescar() {
   }
 }
 
+const usd = (n, dec = 2) => "US$ " + n.toLocaleString("es-CL", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const miles = (n) => n.toLocaleString("es-CL");
+
+async function cargarCostos() {
+  try {
+    const c = await (await fetch("/api/costos")).json();
+    $("cRegion").textContent = c.region;
+    $("cPedido").textContent = usd(c.pedido, 5);
+    $("cNormal").textContent = usd(c.normal);
+    $("cNormalTxt").textContent = `mes normal · ${miles(c.pedidosMes)} pedidos`;
+    $("cCyber").textContent = usd(c.mesCyber);
+    $("cCyberTxt").textContent = `mes con Cyber · +${miles(c.pedidosCyber)} pedidos en 3 días`;
+    $("cDemo").textContent = usd(c.demo);
+    $("cServicios").innerHTML = c.servicios.map((s) =>
+      `<tr><td>${s.servicio}</td><td class="num">${usd(s.normal)}</td><td class="num">${usd(s.mesCyber)}</td></tr>`).join("");
+    $("cTotal").innerHTML = `<tr><td>Total</td><td class="num">${usd(c.normal)}</td><td class="num">${usd(c.mesCyber)}</td></tr>`;
+  } catch (e) {
+    $("cRegion").textContent = "No se pudieron calcular los costos";
+  }
+}
+
+cargarCostos();
 refrescar();
 setInterval(refrescar, 1500);
 </script>
