@@ -40,11 +40,6 @@ variable "permisos" {
   default     = []
 }
 
-variable "rol_existente_arn" {
-  description = "Si se define, la funcion usa este rol y el modulo no crea ninguno."
-  type        = string
-  default     = null
-}
 
 variable "retencion_logs" {
   type    = number

@@ -24,9 +24,3 @@ variable "region" {
 variable "cuenta" {
   type = string
 }
-
-variable "rol_existente_arn" {
-  description = "Si se define, exportar-eventos usa este rol y no se crea rol-analista."
-  type        = string
-  default     = null
-}

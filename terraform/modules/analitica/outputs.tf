@@ -15,6 +15,5 @@ output "glue_database" {
 }
 
 output "rol_analista_arn" {
-  description = "null si se usa rol_existente_arn."
-  value       = var.rol_existente_arn == null ? aws_iam_role.analista[0].arn : null
+  value = aws_iam_role.analista.arn
 }

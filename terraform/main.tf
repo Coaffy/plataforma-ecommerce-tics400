@@ -102,10 +102,9 @@ module "lambda" {
   codigo                 = "${local.dir_lambdas}/${each.key}"
   dir_build              = local.dir_build
   timeout                = each.value.timeout
-  concurrencia_reservada = var.concurrencia_reservada ? each.value.techo : null
+  concurrencia_reservada = each.value.techo
   variables_entorno      = each.value.env
   permisos               = each.value.permisos
-  rol_existente_arn      = var.rol_existente_arn
 }
 
 module "recibir_pedido" {
@@ -115,7 +114,6 @@ module "recibir_pedido" {
   codigo            = "${local.dir_lambdas}/recibir_pedido"
   dir_build         = local.dir_build
   timeout           = 10
-  rol_existente_arn = var.rol_existente_arn
   variables_entorno = merge({
     TABLA_PEDIDOS     = module.datos.tabla_pedidos.nombre
     STATE_MACHINE_ARN = module.coordinador.arn
@@ -126,7 +124,7 @@ module "recibir_pedido" {
   ]
 }
 
-# En AWS real, durante el Cyber se agregaria concurrencia aprovisionada (1 a 2 instancias)
+# Para un Cyber en produccion se agregaria concurrencia aprovisionada (1 a 2 instancias)
 # solo a recibir-pedido, con un alias publicado:
 #   resource "aws_lambda_provisioned_concurrency_config" "cyber" {
 #     count                             = var.perfil == "cyber" ? 1 : 0
@@ -159,8 +157,6 @@ module "coordinador" {
   fn_pago_arn         = module.lambda["pago"].arn
   fn_notificacion_arn = module.lambda["notificacion"].arn
   tabla_pedidos       = module.datos.tabla_pedidos
-  use_ministack       = var.use_ministack
-  rol_existente_arn   = var.rol_existente_arn
 }
 
 module "api" {
@@ -168,7 +164,6 @@ module "api" {
 
   region            = var.region
   cuenta            = local.cuenta
-  use_ministack     = var.use_ministack
   perfil            = var.perfil
   api_rate          = local.cap.api_rate
   api_burst         = local.cap.api_burst
@@ -176,7 +171,6 @@ module "api" {
   recibir_pedido    = { nombre = module.recibir_pedido.nombre, invoke_arn = module.recibir_pedido.invoke_arn }
   consultar_pedido  = { nombre = module.lambda["consultar_pedido"].nombre, invoke_arn = module.lambda["consultar_pedido"].invoke_arn }
   cola              = module.datos.cola_sync_stock
-  rol_existente_arn = var.rol_existente_arn
 }
 
 module "analitica" {
@@ -188,5 +182,4 @@ module "analitica" {
   dir_build               = local.dir_build
   region                  = var.region
   cuenta                  = local.cuenta
-  rol_existente_arn       = var.rol_existente_arn
 }

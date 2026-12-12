@@ -53,12 +53,6 @@ def _scan(tabla):
 
 
 def _salud():
-    if demo.EN_AWS:
-        try:
-            demo.cliente("sts").get_caller_identity()
-            return True
-        except Exception:
-            return False
     try:
         with urllib.request.urlopen(f"{demo.ENDPOINT}/_ministack/health", timeout=2) as r:
             return json.loads(r.read()).get("services") is not None
@@ -90,8 +84,6 @@ def _lake():
 
 
 def _correos():
-    if demo.EN_AWS:
-        return None  # en AWS real SES envia de verdad; no hay buzon que leer
     try:
         with urllib.request.urlopen(f"{demo.ENDPOINT}/_ministack/ses/messages", timeout=2) as r:
             datos = json.loads(r.read()).get("messages", {})
@@ -125,7 +117,6 @@ def estado_general():
     pedidos.sort(key=lambda p: p.get("creado", ""), reverse=True)
     stock = sorted(_scan("stock"), key=lambda s: s.get("pk", ""))
     return {
-        "entorno": "aws" if demo.EN_AWS else "ministack",
         "ministack": _salud(),
         "lake": _lake(),
         "pedidos": pedidos[:25],

@@ -265,13 +265,12 @@
 
   <!-- Costos -->
   <section class="card costos">
-    <div class="cab-costos"><h2>Costo en AWS real</h2><span class="hint" id="cRegion"></span></div>
+    <div class="cab-costos"><h2>Costo estimado en AWS</h2><span class="hint" id="cRegion"></span></div>
     <div class="costos-cuerpo">
       <div class="kpis">
         <div class="kpi oscuro"><b id="cPedido">—</b><span>por pedido</span></div>
         <div class="kpi oscuro"><b id="cNormal">—</b><span id="cNormalTxt">mes normal</span></div>
         <div class="kpi"><b id="cCyber">—</b><span id="cCyberTxt">mes con Cyber</span></div>
-        <div class="kpi"><b id="cDemo">—</b><span>esta demo en AWS, con terraform destroy</span></div>
       </div>
       <div>
         <table>
@@ -420,10 +419,7 @@ function pintarCola(cola) {
 }
 
 function pintarCorreos(correos) {
-  if (correos === null) {
-    $("correos").innerHTML = `<div class="vacio">En AWS real SES envía los correos de verdad: revisa la bandeja del destinatario. Esta vista solo existe en Ministack.</div>`;
-    return;
-  }
+  correos = correos || [];
   $("correos").innerHTML = correos.length
     ? correos.map((m) => `<div class="correo">${esc(m.asunto)}<small>para ${esc(m.para)}</small></div>`).join("")
     : `<div class="vacio">Aún no se envían correos.</div>`;
@@ -455,7 +451,7 @@ function pintarAnalitica(a) {
 async function refrescar() {
   try {
     const d = await (await fetch("/api/estado")).json();
-    const nombre = d.entorno === "aws" ? "AWS real" : "Ministack";
+    const nombre = "Ministack";
     $("dot").classList.toggle("on", d.ministack);
     $("txtEstado").textContent = d.ministack ? `${nombre} conectado` : `${nombre} no responde`;
     $("subtitulo").textContent = `Demo en vivo sobre ${nombre} · TICS400 Arquitectura Cloud`;
@@ -485,7 +481,6 @@ async function cargarCostos() {
     $("cNormalTxt").textContent = `mes normal · ${miles(c.pedidosMes)} pedidos`;
     $("cCyber").textContent = usd(c.mesCyber);
     $("cCyberTxt").textContent = `mes con Cyber · +${miles(c.pedidosCyber)} pedidos en 3 días`;
-    $("cDemo").textContent = usd(c.demo);
     $("cServicios").innerHTML = c.servicios.map((s) =>
       `<tr><td>${s.servicio}</td><td class="num">${usd(s.normal)}</td><td class="num">${usd(s.mesCyber)}</td></tr>`).join("");
     $("cTotal").innerHTML = `<tr><td>Total</td><td class="num">${usd(c.normal)}</td><td class="num">${usd(c.mesCyber)}</td></tr>`;

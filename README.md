@@ -1,6 +1,6 @@
 # Plataforma E-Commerce · Backend de pedidos para tiendas PYME
 
-Proyecto del curso **TICS400 Arquitectura Cloud** (Universidad Adolfo Ibáñez), Hito 3: infraestructura como código con Terraform, ensayada en local sobre [Ministack](https://ministack.org) (un emulador de AWS) y desplegada con el mismo código en AWS real.
+Proyecto del curso **TICS400 Arquitectura Cloud** (Universidad Adolfo Ibáñez), Hito 3: infraestructura como código con Terraform y demostración en vivo sobre [Ministack](https://ministack.org), un emulador local de AWS.
 
 > **¿Quieres levantarlo?** Sigue la [guía de inicio](GUIA_INICIO.md), que va paso a paso desde cero.
 
@@ -97,32 +97,29 @@ Cada fila se valida, y una fila inválida se descarta con una advertencia. Si un
 | Analítica fuera del flujo crítico | Un DynamoDB Stream filtrado alimenta `exportar-eventos`, que escribe solo los pedidos terminados (sin datos personales) en un lake de S3; Glue y Athena consultan ese lake. La analítica nunca lee la tabla operativa: si el lake o Athena fallan, los pedidos siguen funcionando, y el analista (`rol-analista`) no tiene acceso a la operación |
 | Reintento con backoff hacia la pasarela | El techo de `pago` protege a la pasarela, pero en un peak deja pedidos esperando. El throttling se reintenta hasta 10 veces con espera exponencial (2 s a 30 s) y *jitter* completo, para que el pedido espere su turno en vez de rechazarse y los reintentos no lleguen todos juntos. `StockOcupado` (conflicto transitorio en DynamoDB) también se reintenta, y solo la falta real de stock rechaza |
 | La tienda sale de la API key | El body no decide a nombre de qué tienda se actúa. Cada tienda tiene su key, y una key no puede crear, leer ni cambiar el stock de otra tienda |
-| Terraform en módulos y con estado por entorno | `lambda_function`, `datos`, `api`, `coordinador` y `analitica` se componen en `main.tf`. Ministack y AWS real tienen workspaces separados, así que un `apply` en uno no toca el otro |
+| Terraform en módulos | `lambda_function`, `datos`, `api`, `coordinador` y `analitica` se componen en `main.tf`. Cada módulo es una capa con sus propios recursos y permisos |
 
 ## Costos
 
 <!-- costos:inicio -->
-En AWS real, un pedido cuesta unos **US$ 0,00045**. Un mes normal de 100.000 pedidos sale **≈ US$ 48,42**, un Cyber de 3 días con 600.000 pedidos **≈ US$ 272,80** y un mes con Cyber **≈ US$ 321,21**, con SES en el plan Essentials que reciben las cuentas nuevas (con SES à la carte: US$ 42,42 y US$ 279,21). La demo en AWS cuesta prácticamente cero si se hace `terraform destroy` al terminar. El detalle por servicio y los supuestos están en [COSTOS.md](COSTOS.md); las cifras salen de `scripts/costos.py`.
+Si se desplegara en AWS, un pedido costaría unos **US$ 0,00045**. Un mes normal de 100.000 pedidos saldría **≈ US$ 48,42**, un Cyber de 3 días con 600.000 pedidos **≈ US$ 272,80** y un mes con Cyber **≈ US$ 321,21**, con SES en el plan Essentials que reciben las cuentas nuevas (con SES à la carte: US$ 42,42 y US$ 279,21). El detalle por servicio y los supuestos están en [COSTOS.md](COSTOS.md); las cifras salen de `scripts/costos.py`.
 <!-- costos:fin -->
 
 ## Estructura del repositorio
 
 ```
 .
-├── GUIA_INICIO.md            Paso a paso para levantar y usar la demo (Ministack y AWS real)
+├── GUIA_INICIO.md            Paso a paso para levantar y usar la demo
 ├── COSTOS.md                 Costos estimados en AWS (salen de scripts/costos.py)
 ├── docker-compose.yml        Ministack 1.6.1-full (emulador de AWS, con DuckDB para Athena)
 │
 ├── terraform/                Infraestructura como código
 │   ├── main.tf               Compone los módulos: datos, Lambdas, coordinador, API y analítica
-│   ├── providers.tf          Provider de AWS apuntando a Ministack o a AWS real
-│   ├── variables.tf          use_ministack, perfil, tiendas, buckets, rol_existente_arn, etc.
-│   ├── locals.tf             Perfiles normal/cyber, mapa de tiendas y guardia de workspace
-│   ├── outputs.tf            URL de la API, API key, buckets, Athena, comando_demo_aws
+│   ├── providers.tf          Provider oficial de AWS apuntando a Ministack (localhost:4566)
+│   ├── variables.tf          perfil, tiendas, buckets, remitente, latencia de la pasarela, etc.
+│   ├── locals.tf             Perfiles normal/cyber y mapa de tiendas
+│   ├── outputs.tf            URL de la API, API key, buckets y recursos de Athena
 │   ├── .terraform.lock.hcl   Versiones exactas de los providers
-│   ├── envs/
-│   │   ├── ministack.tfvars  Entorno local (workspace default)
-│   │   └── aws.tfvars        Entorno AWS real (workspace aws)
 │   └── modules/
 │       ├── lambda_function/  Una Lambda: zip, log group (14 días), rol mínimo, función y concurrencia
 │       ├── datos/            DynamoDB (pedidos con Stream, stock), S3 inventario, SQS + DLQ, SSM, SES
@@ -155,20 +152,19 @@ En AWS real, un pedido cuesta unos **US$ 0,00045**. Un mes normal de 100.000 ped
 | --- | --- |
 | Infraestructura declarativa en Terraform | Carpeta `terraform/` |
 | 1. `terraform apply` contra Ministack | [Guía de inicio, paso 3](GUIA_INICIO.md#paso-3-desplegar-la-infraestructura-con-terraform) |
-| 2. Ejecución en la nube | Se despliega en **AWS real** con el mismo código: workspace `aws` y `envs/aws.tfvars`, con estado separado del de Ministack. `terraform output -raw comando_demo_aws` entrega las variables para correr la demo contra AWS ([guía](GUIA_INICIO.md#desplegar-en-aws-real)). Ministack es el entorno local de ensayo; no es la nube |
+| 2. Ejecución en entorno de nube | La plataforma corre en vivo sobre Ministack, que emula en local los servicios de AWS (API Gateway, Lambda, Step Functions, DynamoDB, S3, SQS, SES, Glue y Athena). Terraform usa el provider oficial de AWS y las Lambdas usan boto3, el SDK de AWS, sin cambios de código: solo cambia hacia dónde apuntan (`localhost:4566`). Lo que se ve en los logs (`docker logs -f ministack`) es el backend ejecutándose |
 | 3. Transacción completa: archivo al storage, evento en la cola, cómputo y base de datos | Botón **Subir inventario a S3** del panel, o `python demo.py inventario`: S3 → `cola-sync-stock` → `sync-stock` → DynamoDB |
 | 3. Flujo de un pedido de punta a punta | Botones de pedido del panel, o `python demo.py pedido ok`. Con compensación: `pedido caida` y `pedido rechazado` |
 | 3. Comportamiento ante un peak | Botón **Carga: 30 pedidos a la vez**, o `python demo.py carga 30` (con `latencia_pasarela_ms`) |
 | 4. Consulta analítica final | Capa analítica como infraestructura (`terraform/modules/analitica`): DynamoDB Stream → `exportar-eventos` → S3 lake → Glue → Athena, consultada como `rol-analista`. Botón **Consultar en Athena** del panel, o `python demo.py analitica` |
 | Seguridad e IAM sin comodines críticos | Un rol y un log group por función, SES acotado a su identidad, aislamiento entre tiendas (`python demo.py aislamiento`). Ver [Seguridad](#seguridad) |
 
-## Diferencias entre la demo local y AWS real
+## Diferencias entre Ministack y AWS
 
 - **`GET /pedidos/{id}`:** en AWS puede resolverse con una integración directa de API Gateway con DynamoDB. Ministack no emula esa integración, así que en la demo lo atiende una Lambda mínima (`consultar-pedido`).
 - **Pasarela de pago:** es simulada. El token `tok_aprobada` aprueba, `tok_rechazada` rechaza y `tok_caida` simula que no responde.
 - **Correos y webhook:** Ministack guarda los correos en vez de enviarlos, y el webhook a la tienda solo se registra en el log mientras `webhook_url` esté vacío.
 - **Athena:** Ministack lo emula con DuckDB, por eso `docker-compose.yml` usa la imagen `-full` con versión fija. DuckDB no tiene algunas funciones de Athena/Trino (por ejemplo `from_iso8601_timestamp`). Por eso `exportar-eventos` calcula el tiempo de proceso en milisegundos al exportar, y las consultas usan solo SQL que funciona en ambos motores.
-- **Throttling de Lambda:** Ministack sí aplica la concurrencia reservada, pero Step Functions informa el rechazo como `Lambda.Unknown` (con `TooManyRequestsException` en la causa), en vez de `Lambda.TooManyRequestsException`. Por eso, solo cuando `use_ministack = true`, Terraform agrega `Lambda.Unknown` al mismo `Retry` de throttling (en `terraform/modules/coordinador/main.tf`). La definición que se despliega en AWS no lo incluye. Ministack acepta `MaxDelaySeconds` y `JitterStrategy`.
-- **Tienda desde la API key:** en AWS, API Gateway entrega el `apiKeyId` validado a la Lambda (`requestContext.identity.apiKeyId`) y al template de SQS (`$context.identity.apiKeyId`), y las funciones lo traducen a la tienda. Ministack valida la API key (sin key o con una key falsa responde 403), pero no entrega `apiKeyId`, y su VTL no tiene `#if`. Plan B, solo con `use_ministack = true`: las funciones usan el header `x-api-key` (que API Gateway ya validó) y lo comparan por su sha256 con el mapa de tiendas, y `PUT /stock` agrega la key validada como atributo del mensaje. En AWS ese atributo no existe y el mapa por sha256 queda vacío.
+- **Throttling de Lambda:** Ministack sí aplica la concurrencia reservada, pero Step Functions informa el rechazo como `Lambda.Unknown` (con `TooManyRequestsException` en la causa), en vez de `Lambda.TooManyRequestsException`. Por eso Terraform agrega `Lambda.Unknown` al mismo `Retry` de throttling (en `terraform/modules/coordinador/main.tf`). Ministack acepta `MaxDelaySeconds` y `JitterStrategy`.
+- **Tienda desde la API key:** en AWS, API Gateway entrega el `apiKeyId` validado a la Lambda (`requestContext.identity.apiKeyId`) y al template de SQS (`$context.identity.apiKeyId`), y las funciones lo traducen a la tienda. Ministack valida la API key (sin key o con una key falsa responde 403), pero no entrega `apiKeyId`, y su VTL no tiene `#if`. Por eso las funciones usan el header `x-api-key` (que API Gateway ya validó) y lo comparan por su sha256 con el mapa de tiendas, y `PUT /stock` agrega la key validada como atributo del mensaje. Las funciones también aceptan el `apiKeyId`, así que el mismo código funcionaría en AWS.
 - **Concurrencia aprovisionada:** para el perfil `cyber` está escrita y comentada en `terraform/main.tf`, porque Ministack no la emula.
-- **Estado de Terraform:** cada entorno tiene el suyo (workspace `default` para Ministack y `aws` para AWS real), y una guardia impide aplicar con la combinación cruzada.

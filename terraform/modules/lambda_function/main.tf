@@ -14,14 +14,8 @@ resource "aws_cloudwatch_log_group" "este" {
   retention_in_days = var.retencion_logs
 }
 
-locals {
-  crear_rol = var.rol_existente_arn == null
-  rol_arn   = local.crear_rol ? aws_iam_role.este[0].arn : var.rol_existente_arn
-}
-
 resource "aws_iam_role" "este" {
-  count = local.crear_rol ? 1 : 0
-  name  = "rol-${var.nombre}"
+  name = "rol-${var.nombre}"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -34,9 +28,8 @@ resource "aws_iam_role" "este" {
 
 # Permisos de logs solo sobre su propio log group, mas los permisos propios de la funcion.
 resource "aws_iam_role_policy" "este" {
-  count = local.crear_rol ? 1 : 0
-  name  = "permisos-${var.nombre}"
-  role  = aws_iam_role.este[0].id
+  name = "permisos-${var.nombre}"
+  role = aws_iam_role.este.id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = concat([{
@@ -49,7 +42,7 @@ resource "aws_iam_role_policy" "este" {
 
 resource "aws_lambda_function" "este" {
   function_name    = var.nombre
-  role             = local.rol_arn
+  role             = aws_iam_role.este.arn
   runtime          = "python3.12"
   handler          = "app.handler"
   memory_size      = var.memoria

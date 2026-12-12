@@ -9,19 +9,14 @@ locals {
   })
 
   # AWS informa el throttling de Lambda (techo de concurrencia) como Lambda.TooManyRequestsException.
-  # Ministack lo informa como Lambda.Unknown, con TooManyRequestsException en la causa. Solo en
-  # Ministack se agrega Lambda.Unknown al mismo Retry, para que el pedido espere su turno igual que en AWS.
+  # Ministack lo informa como Lambda.Unknown, con TooManyRequestsException en la causa. Por eso se
+  # agrega Lambda.Unknown al mismo Retry: el pedido espera su turno en vez de rechazarse.
   error_throttling = "\"Lambda.TooManyRequestsException\""
-  definicion_final = (var.use_ministack
-    ? replace(local.definicion, local.error_throttling, "${local.error_throttling}, \"Lambda.Unknown\"")
-  : local.definicion)
-
-  rol_arn = var.rol_existente_arn == null ? aws_iam_role.coordinador[0].arn : var.rol_existente_arn
+  definicion_final = replace(local.definicion, local.error_throttling, "${local.error_throttling}, \"Lambda.Unknown\"")
 }
 
 resource "aws_iam_role" "coordinador" {
-  count = var.rol_existente_arn == null ? 1 : 0
-  name  = "rol-coordinador-pedido"
+  name = "rol-coordinador-pedido"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -34,9 +29,8 @@ resource "aws_iam_role" "coordinador" {
 
 # Solo invoca las tres Lambdas de la saga y actualiza el estado en la tabla pedidos.
 resource "aws_iam_role_policy" "coordinador" {
-  count = var.rol_existente_arn == null ? 1 : 0
-  name  = "permisos-coordinador-pedido"
-  role  = aws_iam_role.coordinador[0].id
+  name = "permisos-coordinador-pedido"
+  role = aws_iam_role.coordinador.id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -53,7 +47,7 @@ resource "aws_iam_role_policy" "coordinador" {
 resource "aws_sfn_state_machine" "coordinador" {
   name       = "coordinador-pedido"
   type       = "STANDARD"
-  role_arn   = local.rol_arn
+  role_arn   = aws_iam_role.coordinador.arn
   definition = local.definicion_final
 
   depends_on = [aws_iam_role_policy.coordinador]

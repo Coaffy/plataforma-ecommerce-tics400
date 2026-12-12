@@ -6,9 +6,6 @@ variable "cuenta" {
   type = string
 }
 
-variable "use_ministack" {
-  type = bool
-}
 
 variable "perfil" {
   description = "Perfil de capacidad (normal o cyber); nombra el plan de uso."
@@ -42,9 +39,4 @@ variable "consultar_pedido" {
 variable "cola" {
   description = "Cola donde PUT /stock/{sku} deja el mensaje."
   type        = object({ nombre = string, arn = string })
-}
-
-variable "rol_existente_arn" {
-  type    = string
-  default = null
 }

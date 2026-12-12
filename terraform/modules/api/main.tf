@@ -114,9 +114,9 @@ resource "aws_api_gateway_integration" "put_stock" {
       "MessageAttribute.2.Name=apiKeyId",
       "MessageAttribute.2.Value.DataType=String",
       "MessageAttribute.2.Value.StringValue=$util.urlEncode(\"id:$context.identity.apiKeyId\")",
-      var.use_ministack ? "MessageAttribute.3.Name=claveApi" : "",
-      var.use_ministack ? "MessageAttribute.3.Value.DataType=String" : "",
-      var.use_ministack ? "MessageAttribute.3.Value.StringValue=$util.urlEncode($input.params('x-api-key'))" : "",
+      "MessageAttribute.3.Name=claveApi",
+      "MessageAttribute.3.Value.DataType=String",
+      "MessageAttribute.3.Value.StringValue=$util.urlEncode($input.params('x-api-key'))",
     ]))
   }
 }
@@ -225,12 +225,11 @@ resource "aws_api_gateway_usage_plan_key" "tienda" {
 # ---------- Rol de API Gateway (solo para escribir en la cola) ----------
 
 locals {
-  rol_arn = var.rol_existente_arn == null ? aws_iam_role.api_gateway[0].arn : var.rol_existente_arn
+  rol_arn = aws_iam_role.api_gateway.arn
 }
 
 resource "aws_iam_role" "api_gateway" {
-  count = var.rol_existente_arn == null ? 1 : 0
-  name  = "rol-api-gateway"
+  name = "rol-api-gateway"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -242,9 +241,8 @@ resource "aws_iam_role" "api_gateway" {
 }
 
 resource "aws_iam_role_policy" "api_gateway" {
-  count = var.rol_existente_arn == null ? 1 : 0
-  name  = "permisos-api-gateway"
-  role  = aws_iam_role.api_gateway[0].id
+  name = "permisos-api-gateway"
+  role = aws_iam_role.api_gateway.id
   policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Action = "sqs:SendMessage", Resource = var.cola.arn }]

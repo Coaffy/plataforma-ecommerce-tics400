@@ -1,6 +1,6 @@
 # Costos estimados en AWS
 
-Cuánto costaría operar la plataforma en AWS real. La demo local con Ministack no tiene costo.
+Cuánto costaría operar la plataforma si se desplegara en AWS. La demo del Hito 3 corre en local sobre Ministack y no tiene costo.
 
 > Este archivo lo genera `python scripts/costos.py --escribir`. Los precios y volúmenes son constantes de ese script; para cambiar un supuesto, edítalo ahí y vuelve a generar.
 
@@ -15,11 +15,8 @@ Cuánto costaría operar la plataforma en AWS real. La demo local con Ministack 
 | Cyber de 3 días (solo esos días) | 600.000 pedidos | **≈ US$ 272,80** | ≈ US$ 236,80 |
 | **Mes con Cyber** (mes normal + 3 días de Cyber) | 700.000 pedidos | **≈ US$ 321,21** | ≈ US$ 279,21 |
 | 2 instancias encendidas de `recibir-pedido`, solo durante el Cyber | 2 × 72 horas | ≈ US$ 0,54 | ≈ US$ 0,54 |
-| Demo del Hito 3 en AWS, con `terraform destroy` al terminar | ~150 pedidos y 40 consultas | ≈ US$ 0,07 (prácticamente cero) | ≈ igual |
 
 En un día normal el costo fijo es prácticamente cero: todo se cobra por uso. La concurrencia reservada (el techo de `pago` y `sync-stock`) no tiene costo; solo la concurrencia aprovisionada se cobra por hora, y por eso se usa únicamente en la ventana del Cyber.
-
-**Demo en AWS:** la demo del Hito 3 dura unas horas y procesa unos pocos pedidos. No hay nada que se cobre por hora (ni concurrencia aprovisionada ni servidores), así que cuesta centavos. Lo importante es correr `terraform destroy` al terminar, para que no queden logs, objetos ni historial guardados indefinidamente (ver la [guía](GUIA_INICIO.md#después-de-la-demo-en-aws-terraform-destroy)).
 
 ## SES: plan Essentials o à la carte
 

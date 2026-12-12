@@ -11,7 +11,7 @@ output "nombre" {
 }
 
 output "rol_arn" {
-  value = local.rol_arn
+  value = aws_iam_role.este.arn
 }
 
 output "log_group" {
@@ -20,5 +20,5 @@ output "log_group" {
 
 # Para que un event source mapping espere a que el rol tenga sus permisos.
 output "permisos_listos" {
-  value = local.crear_rol ? aws_iam_role_policy.este[0].id : "rol-existente"
+  value = aws_iam_role_policy.este.id
 }

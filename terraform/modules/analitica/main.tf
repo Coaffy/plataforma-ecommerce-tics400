@@ -19,7 +19,6 @@ module "exportar_eventos" {
   codigo            = var.codigo_exportar_eventos
   dir_build         = var.dir_build
   timeout           = 30
-  rol_existente_arn = var.rol_existente_arn
   variables_entorno = {
     BUCKET_LAKE  = aws_s3_bucket.lake.bucket
     PREFIJO_LAKE = local.prefijo_lake
@@ -231,8 +230,7 @@ resource "aws_athena_workgroup" "analitica" {
 # No tiene ningun permiso sobre DynamoDB, Step Functions, SQS ni Lambda.
 
 resource "aws_iam_role" "analista" {
-  count = var.rol_existente_arn == null ? 1 : 0
-  name  = "rol-analista"
+  name = "rol-analista"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -244,9 +242,8 @@ resource "aws_iam_role" "analista" {
 }
 
 resource "aws_iam_role_policy" "analista" {
-  count = var.rol_existente_arn == null ? 1 : 0
-  name  = "permisos-analista"
-  role  = aws_iam_role.analista[0].id
+  name = "permisos-analista"
+  role = aws_iam_role.analista.id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

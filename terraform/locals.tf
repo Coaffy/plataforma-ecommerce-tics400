@@ -21,26 +21,13 @@ locals {
   cap = local.capacidad[var.perfil]
 
   # Resolucion de la tienda a partir de la API key (aislamiento entre tiendas).
-  # AWS: API Gateway entrega apiKeyId al Lambda (requestContext) y al template de SQS ($context).
-  # Ministack (plan B): no entrega apiKeyId; se usa el header x-api-key, que API Gateway ya valido,
-  # y se compara su sha256, para no guardar las claves en texto plano en las Lambdas.
+  # La tienda se deduce de la key que API Gateway ya valido, nunca del body. Ministack no entrega
+  # el apiKeyId validado, asi que se usa el header x-api-key y se compara su sha256, para no
+  # guardar las claves en texto plano en las Lambdas.
   tiendas_por_key_id       = module.api.tiendas_por_key_id
-  tiendas_por_clave_sha256 = var.use_ministack ? { for t, k in var.tiendas : sha256(k) => t } : {}
+  tiendas_por_clave_sha256 = { for t, k in var.tiendas : sha256(k) => t }
   env_tiendas = {
     TIENDAS_POR_KEY_ID       = jsonencode(local.tiendas_por_key_id)
     TIENDAS_POR_CLAVE_SHA256 = jsonencode(local.tiendas_por_clave_sha256)
-  }
-}
-
-# Guardia: el workspace "aws" solo despliega en AWS real y los demas solo en Ministack.
-# Evita que un apply con el estado equivocado destruya los recursos del otro entorno.
-resource "terraform_data" "guardia_entorno" {
-  input = terraform.workspace
-
-  lifecycle {
-    precondition {
-      condition     = terraform.workspace == "aws" ? !var.use_ministack : var.use_ministack
-      error_message = "Workspace y entorno no calzan. Ministack: workspace default con envs/ministack.tfvars. AWS real: workspace aws con envs/aws.tfvars (ver GUIA_INICIO.md)."
-    }
   }
 }

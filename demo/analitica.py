@@ -13,9 +13,8 @@ import boto3
 
 WORKGROUP = os.environ.get("ATHENA_WORKGROUP", "analitica-pedidos")
 BASE = os.environ.get("GLUE_DATABASE", "analitica_pedidos")
-# En Ministack el rol tiene un ARN conocido; en AWS real se pasa por variable de entorno.
-ROL_ANALISTA = os.environ.get("ROL_ANALISTA_ARN") or (
-    "" if os.environ.get("USAR_AWS_REAL") == "1" else "arn:aws:iam::000000000000:role/rol-analista")
+# La consulta se hace como rol-analista (en Ministack la cuenta es siempre 000000000000).
+ROL_ANALISTA = os.environ.get("ROL_ANALISTA_ARN") or "arn:aws:iam::000000000000:role/rol-analista"
 
 CONSULTAS = {
     "resumen": """

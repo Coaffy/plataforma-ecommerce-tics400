@@ -18,12 +18,3 @@ variable "fn_notificacion_arn" {
 variable "tabla_pedidos" {
   type = object({ nombre = string, arn = string })
 }
-
-variable "use_ministack" {
-  type = bool
-}
-
-variable "rol_existente_arn" {
-  type    = string
-  default = null
-}

@@ -1,6 +1,6 @@
 """consultar-pedido: GET /pedidos/{id}. Lee la tabla pedidos, nunca el coordinador.
 
-En AWS real esta ruta puede ser una integracion directa de API Gateway con
+En AWS esta ruta podria ser una integracion directa de API Gateway con
 DynamoDB (sin Lambda). Ministack no emula esa integracion, por eso en la demo
 local la atiende esta Lambda minima.
 

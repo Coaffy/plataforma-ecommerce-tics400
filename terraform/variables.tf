@@ -1,9 +1,3 @@
-variable "use_ministack" {
-  description = "true: desplegar en Ministack local. false: desplegar en AWS real."
-  type        = bool
-  default     = true
-}
-
 variable "ministack_endpoint" {
   description = "URL de Ministack."
   type        = string
@@ -27,7 +21,7 @@ variable "perfil" {
 }
 
 variable "bucket_inventario" {
-  description = "Bucket donde la tienda sube su archivo de inventario. En AWS real debe ser unico en el mundo."
+  description = "Bucket donde la tienda sube su archivo de inventario."
   type        = string
   default     = "inventario-tiendas"
 }
@@ -68,7 +62,7 @@ variable "webhook_url" {
 }
 
 variable "bucket_lake" {
-  description = "Bucket del data lake analitico. Los resultados de Athena van en <bucket_lake>-resultados. En AWS real debe ser unico en el mundo."
+  description = "Bucket del data lake analitico. Los resultados de Athena van en <bucket_lake>-resultados."
   type        = string
   default     = "lake-pedidos"
 }
@@ -82,20 +76,4 @@ variable "latencia_pasarela_ms" {
     condition     = var.latencia_pasarela_ms >= 0 && var.latencia_pasarela_ms <= 10000
     error_message = "latencia_pasarela_ms debe estar entre 0 y 10000."
   }
-}
-
-variable "rol_existente_arn" {
-  description = <<-EOT
-    ARN de un rol IAM ya existente (por ejemplo LabRole en AWS Academy, donde no se pueden crear roles).
-    Si se define, ninguna Lambda, Step Functions ni API Gateway crea roles: todos usan este ARN,
-    y no se crea rol-analista. null (por defecto) = un rol de minimo privilegio por componente.
-  EOT
-  type        = string
-  default     = null
-}
-
-variable "concurrencia_reservada" {
-  description = "true: aplica los techos de concurrencia reservada (pago, sync-stock). false para cuentas con un limite bajo de concurrencia, como las de laboratorio."
-  type        = bool
-  default     = true
 }

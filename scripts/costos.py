@@ -1,4 +1,4 @@
-"""Estimacion de costos de la plataforma en AWS real (us-east-1).
+"""Estimacion de costos de la plataforma si se desplegara en AWS (us-east-1).
 
 Todos los precios y volumenes son constantes de este archivo. COSTOS.md y el
 resumen de costos del README salen de aqui:
@@ -84,9 +84,6 @@ RETENCION_LOGS_DIAS = 14
 PORC_PEDIDOS_CON_REINTENTOS = 0.20
 REINTENTOS_EXTRA = 3
 
-# Demo en AWS (unas horas, luego terraform destroy).
-PEDIDOS_DEMO = 150
-CONSULTAS_ATHENA_DEMO = 40
 
 
 # ---------------------------------------------------------------- calculo
@@ -191,11 +188,6 @@ def sobrecosto_reintentos():
     return transiciones, transiciones * P["sfn_transicion"]
 
 
-def demo_aws():
-    athena = CONSULTAS_ATHENA_DEMO * 10 * MB / TB * P["athena_tb"]
-    return PEDIDOS_DEMO * costo_pedido() + athena
-
-
 GRUPOS = ["Step Functions", "SES", "Lambda", "Sincronización de stock", "DynamoDB", "API Gateway"]
 
 
@@ -222,7 +214,6 @@ def por_servicio(ses=SES_PLAN):
         "pedido": costo_pedido(ses),
         "normal": mes_normal(ses)[1],
         "mesCyber": mes_normal(ses)[1] + cyber(ses)[1],
-        "demo": demo_aws(),
         "pedidosMes": PEDIDOS_MES,
         "pedidosCyber": PEDIDOS_CYBER,
         "servicios": [{"servicio": g, "normal": v[0], "mesCyber": v[1]} for g, v in filas.items()],
@@ -268,7 +259,7 @@ def costos_md():
 
     partes = [f"""# Costos estimados en AWS
 
-Cuánto costaría operar la plataforma en AWS real. La demo local con Ministack no tiene costo.
+Cuánto costaría operar la plataforma si se desplegara en AWS. La demo del Hito 3 corre en local sobre Ministack y no tiene costo.
 
 > Este archivo lo genera `python scripts/costos.py --escribir`. Los precios y volúmenes son constantes de ese script; para cambiar un supuesto, edítalo ahí y vuelve a generar.
 
@@ -286,14 +277,10 @@ Cuánto costaría operar la plataforma en AWS real. La demo local con Ministack 
          f"**≈ {d(r['mes_cyber'])}**", f"≈ {d(r['mes_cyber_alc'])}"),
         (f"{INSTANCIAS_APROVISIONADAS} instancias encendidas de `recibir-pedido`, solo durante el Cyber",
          f"{INSTANCIAS_APROVISIONADAS} × {HORAS_CYBER} horas", f"≈ {d(aprov)}", f"≈ {d(aprov)}"),
-        ("Demo del Hito 3 en AWS, con `terraform destroy` al terminar", f"~{PEDIDOS_DEMO} pedidos y {CONSULTAS_ATHENA_DEMO} consultas",
-         f"≈ {d(demo_aws())} (prácticamente cero)", "≈ igual"),
     ]))
     partes.append(f"""
 
 En un día normal el costo fijo es prácticamente cero: todo se cobra por uso. La concurrencia reservada (el techo de `pago` y `sync-stock`) no tiene costo; solo la concurrencia aprovisionada se cobra por hora, y por eso se usa únicamente en la ventana del Cyber.
-
-**Demo en AWS:** la demo del Hito 3 dura unas horas y procesa unos pocos pedidos. No hay nada que se cobre por hora (ni concurrencia aprovisionada ni servidores), así que cuesta centavos. Lo importante es correr `terraform destroy` al terminar, para que no queden logs, objetos ni historial guardados indefinidamente (ver la [guía](GUIA_INICIO.md#después-de-la-demo-en-aws-terraform-destroy)).
 
 ## SES: plan Essentials o à la carte
 
@@ -371,11 +358,10 @@ Los precios pueden cambiar. Para un cálculo actualizado, usa la [calculadora de
 
 def resumen_readme():
     r = resumen()
-    return (f"En AWS real, un pedido cuesta unos **{usd(r['pedido'], 5)}**. Un mes normal de "
-            f"{n(PEDIDOS_MES)} pedidos sale **≈ {usd(r['normal'])}**, un Cyber de 3 días con {n(PEDIDOS_CYBER)} pedidos "
+    return (f"Si se desplegara en AWS, un pedido costaría unos **{usd(r['pedido'], 5)}**. Un mes normal de "
+            f"{n(PEDIDOS_MES)} pedidos saldría **≈ {usd(r['normal'])}**, un Cyber de 3 días con {n(PEDIDOS_CYBER)} pedidos "
             f"**≈ {usd(r['cyber'])}** y un mes con Cyber **≈ {usd(r['mes_cyber'])}**, con SES en el plan Essentials que "
             f"reciben las cuentas nuevas (con SES à la carte: {usd(r['normal_alc'])} y {usd(r['mes_cyber_alc'])}). "
-            f"La demo en AWS cuesta prácticamente cero si se hace `terraform destroy` al terminar. "
             f"El detalle por servicio y los supuestos están en [COSTOS.md](COSTOS.md); las cifras salen de "
             f"`scripts/costos.py`.")
 
