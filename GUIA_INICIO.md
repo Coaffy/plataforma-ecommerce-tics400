@@ -140,7 +140,7 @@ del terraform\terraform.tfstate terraform\terraform.tfstate.backup
 
 Se borran solo esos dos archivos: el estado de AWS real vive en `terraform\terraform.tfstate.d\aws\` y no se toca.
 
-Para levantar de nuevo, repite los pasos 2, 3 y 4. Antes de presentar conviene hacerlo así, para que la analítica parta vacía.
+Para levantar de nuevo, repite los pasos 2, 3 y 4. Conviene hacerlo así antes de cada demo, para que la analítica parta vacía.
 
 ## Perfil Cyber (alta demanda)
 

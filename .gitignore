@@ -3,3 +3,6 @@ terraform/terraform.tfstate*
 terraform/terraform.tfstate.d/
 terraform/.build/
 __pycache__/
+
+# Notas internas del equipo (guion de la presentación): no se entregan
+notas-equipo/
